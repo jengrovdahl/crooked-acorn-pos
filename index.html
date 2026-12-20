@@ -566,8 +566,10 @@ function GoalsTab({ toast }) {
                         <input type="number" min="0" value={s.goal || ""} placeholder="0" style={{ width: 80 }} onChange={e => setEditing({ ...editing, sizes: editing.sizes.map((z, m) => (m === n ? { ...z, goal: Math.max(0, Math.floor(+e.target.value || 0)) } : z)) })} /></label>
                       <button className="lnk" disabled={n === 0} onClick={() => { const a = [...editing.sizes]; [a[n - 1], a[n]] = [a[n], a[n - 1]]; setEditing({ ...editing, sizes: a }); }}>↑</button>
                       <button className="lnk" disabled={n === editing.sizes.length - 1} onClick={() => { const a = [...editing.sizes]; [a[n + 1], a[n]] = [a[n], a[n + 1]]; setEditing({ ...editing, sizes: a }); }}>↓</button>
+                      <button className="lnk" style={{ color: "var(--red)" }} onClick={() => { if (window.confirm(`Remove ${s.label || "this size"}?`)) setEditing({ ...editing, sizes: editing.sizes.filter((z, m) => m !== n) }); }}>Remove size</button>
                     </div>
                   ))}
+                  <button className="lnk" onClick={() => setEditing({ ...editing, sizes: [...editing.sizes, { id: "size-" + rid(), label: "", goal: 0 }] })}>+ Add size</button>
                   <div className="grow">
                     <button className="sbtn" disabled={!editing.name.trim() || editing.sizes.some(s => !s.label.trim())} onClick={() => {
                       const ed = { ...editing, name: editing.name.trim(), category: editing.category.trim() || "Other", sizes: editing.sizes.map(s => ({ ...s, label: s.label.trim() })) };
