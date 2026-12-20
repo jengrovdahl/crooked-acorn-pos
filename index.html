@@ -722,6 +722,7 @@ function YarnTab({ toast }) {
               <div className="muted" style={{ fontSize: 12 }}>{r.qty} skein{r.qty == 1 ? "" : "s"} × {money(+r.each || 0)}{r.store && ` · ${r.store}`} · bought {r.bought || "?"}{r.notes && ` · ${r.notes}`}</div></div>
             <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 10, background: r.given ? "#e7efe2" : "#f3ece0" }}>{r.given ? `Given ${r.given}` : "Not given yet"}</span>
             <b style={{ minWidth: 70, textAlign: "right" }}>{money(tot(r))}</b>
+            <button className="sbtn" onClick={ev => { ev.stopPropagation(); setEd({ ...r, qty: String(r.qty), each: String(r.each || "") }); }}>✎ Edit</button>
           </div>))}
       </div>
     </div>
