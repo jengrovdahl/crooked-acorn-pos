@@ -530,6 +530,7 @@ function GoalsTab({ toast }) {
   const [evId, setEvId] = useState(null);
   const [err, setErr] = useState("");
   const [newEv, setNewEv] = useState(null);
+  const [q, setQ] = useState("");
   const [editing, setEditing] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -571,7 +572,9 @@ function GoalsTab({ toast }) {
   }
 
   if (!ev) return <div style={{ padding: 16 }} className="muted">No events yet.</div>;
-  const cats = [...new Set(ev.items.map(i => i.category || "Other"))];
+  const qq = q.trim().toLowerCase();
+  const shown = !qq ? ev.items : ev.items.filter(i => [i.name, i.category, i.notes, OWNER_LABEL[ownerOf(i)], ...(i.sizes || []).map(s => s.label)].join(" ").toLowerCase().includes(qq));
+  const cats = [...new Set(shown.map(i => i.category || "Other"))];
   let tGoal = 0, tMade = 0;
   ev.items.forEach(i => goalRows(i).forEach(s => { const k = goalKey(ev.id, i.id, s.id); tGoal += +s.goal || 0; tMade += (jen[k] || 0) + (ali[k] || 0); }));
   const newProduct = () => ({ isNew: true, id: "item-" + rid(), name: "", category: "Crochet", goal: 0, sizes: [] });
@@ -655,6 +658,9 @@ function GoalsTab({ toast }) {
         .goals .gsumcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
         .goals .gsumcards div{background:#f6f1e6;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
         .goals .gsumcards span{font-size:12px;color:var(--muted,#7a6a52)} .goals .gsumcards b{font-size:22px} .goals .gsumcards small{font-size:12px;color:var(--muted,#7a6a52)}
+        .goals .gswap{display:flex;flex-wrap:wrap;gap:4px;border-top:1px solid var(--line,#e5dccb);padding-top:6px}
+        .goals .gswap button{font-size:11px;padding:4px 8px;border-radius:7px;border:1px solid var(--line,#d8cdb8);background:#fff;cursor:pointer;color:var(--walnut,#5a3e2b)}
+        .goals .gsearch{padding:7px 10px;border:1px solid var(--line,#d8cdb8);border-radius:8px;font-size:14px;min-width:200px}
         .goals .gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
         .goals .gwide{grid-column:1/-1}
         .goals .gtile{background:var(--surface,#fff);border:1px solid var(--line,#e5dccb);border-top:4px solid #b9a17e;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -689,6 +695,7 @@ function GoalsTab({ toast }) {
           <button className="sbtn" disabled={!newEv.trim()} onClick={() => { const id = slug(newEv) + "-" + rid().slice(0, 4); saveWith(b => ({ ...b, events: [...b.events, { id, name: newEv.trim(), items: [] }] })); setEvId(id); setNewEv(null); }}>Add</button>
           <button className="lnk" onClick={() => setNewEv(null)}>Cancel</button></>}
         <button className="sbtn" style={{ background: "var(--walnut,#5a3e2b)", color: "#fff", borderColor: "var(--walnut,#5a3e2b)", fontWeight: 700 }} onClick={() => setEditing(newProduct())}>+ Add product</button>
+        <input className="gsearch" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search products, notes…" />
         <span style={{ flex: 1 }} />
         <span className="muted">{tMade} made of {tGoal} · {Math.max(0, tGoal - tMade)} remaining</span>
         <button className="sbtn" onClick={load}>↻ Refresh</button>
@@ -699,11 +706,12 @@ function GoalsTab({ toast }) {
       {editing && editing.isNew && <div className="gitem" style={{ border: "2px solid var(--walnut,#5a3e2b)" }}>{editForm()}</div>}
       {!ev.items.length && !editing && <div className="muted" style={{ marginTop: 12 }}>No products yet. Tap + Add product.</div>}
 
+      {qq && !shown.length && <p style={{ color: "var(--muted,#7a6a52)" }}>No products match “{q}”.</p>}
       {cats.map(c => (
         <div key={c}>
           <div className="gcat">{c}</div>
           <div className="gtiles">
-          {ev.items.filter(i => (i.category || "Other") === c).map(i => (
+          {shown.filter(i => (i.category || "Other") === c).map(i => (
             editing && !editing.isNew && editing.id === i.id ? <div className="gitem gwide" key={i.id}>{editForm()}</div> :
             <div className={"gtile own-" + ownerOf(i)} key={i.id}>
               <div className="gthead">
@@ -736,6 +744,8 @@ function GoalsTab({ toast }) {
                 );
               })}
               <NoteBox value={i.notes || ""} onSave={v => updItem(i.id, it => ({ ...it, notes: v }))} />
+              <div className="gswap">{[["joint", "Joint"], ["jen", "Switch to Jen only"], ["alison", "Switch to Alison only"]].filter(([o]) => o !== ownerOf(i)).map(([o, l]) =>
+                <button key={o} onClick={() => updItem(i.id, it => ({ ...it, owner: o }))}>{l}</button>)}</div>
             </div>
           ))}
           </div>
