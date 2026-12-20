@@ -601,6 +601,7 @@ function GoalsTab({ toast }) {
         .goals .gstats input{width:96px;font-size:18px;font-weight:700}
         .goals .gstats b{font-size:22px;color:var(--ink,#2a241e);text-transform:none;letter-spacing:0;line-height:38px}
         .goals .gstats .done b{color:#3f7a2e}
+        .goals .gnotes{width:100%;margin-top:10px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:14px;resize:vertical;background:#fffdf8}
         .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
         .goals .prog div{height:100%;background:var(--walnut,#5a3e2b)}
         .goals .lnk{background:none;border:none;color:var(--muted,#7a6a52);text-decoration:underline;cursor:pointer;font-size:13px;padding:2px}
@@ -648,6 +649,8 @@ function GoalsTab({ toast }) {
                     </div>
                   );
                 })}
+                <textarea className="gnotes" key={i.id + ":" + (i.notes || "")} defaultValue={i.notes || ""} placeholder="Notes (pattern, colors, who's making what…)" rows={2}
+                  onBlur={e => { const v = e.target.value.trim(); if (v !== (i.notes || "")) updItem(i.id, it => ({ ...it, notes: v })); }} />
               </>}
             </div>
           ))}
