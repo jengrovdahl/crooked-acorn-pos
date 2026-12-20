@@ -435,7 +435,7 @@ function Sidebar({ tab, setTab }) {
         <div className="s"><span style={{ color: "#A9D18E" }}>Hen House &amp; Co</span><br /><span style={{ color: "#F2B8C8" }}>Timber &amp; Twine</span></div>
       </div>
       <nav>
-        {[["pos", "🛒", "POS"], ["sales", "🧾", "Sales"], ["setup", "⚙️", "Setup"]].map(([k, i, l]) => (
+        {[["pos", "🛒", "POS"], ["goals", "🎯", "Goals"], ["sales", "🧾", "Sales"], ["setup", "⚙️", "Setup"]].map(([k, i, l]) => (
           <button key={k} className={"navbtn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}><span>{i}</span><span>{l}</span></button>
         ))}
       </nav>
@@ -462,6 +462,145 @@ function SyncBanner({ status, reload }) {
 }
 
 const CAT_EMOJI = { crochet: "🧶", "wood décor": "🪵", "wood decor": "🪵" };
+
+/* ================================================================
+   GOALS — joint making goals per event. The list (events, items, sizes,
+   how many we want) is edited here and kept in Hen House's database.
+   Each maker enters her own counts in her own app:
+     Jen    → Hen House POS    (Hen House DB, key hhc_ca_goal_counts)
+     Alison → Timber & Twine   (Timber & Twine DB, /goal-counts)
+   This tab only reads the counts and shows them together.
+   ================================================================ */
+const GOALS_KEY = "hhc_ca_goals";
+const JEN_COUNTS_KEY = "hhc_ca_goal_counts";
+const DEFAULT_GOALS = { events: [{ id: "mcff-2027", name: "Mower County Free Fair (MCFF)", items: [
+  { id: "chicken", name: "Chicken", category: "Crochet", sizes: [{ id: "small", label: "Small", goal: 0 }, { id: "medium", label: "Medium", goal: 0 }] },
+] }] };
+const goalKey = (e, i, s) => `${e}|${i}|${s}`;
+const slug = s => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || rid();
+
+function GoalsTab({ toast }) {
+  const [goals, setGoals] = useState(() => LS.get("goals", null));
+  const [jen, setJen] = useState(() => LS.get("goals_jen", {}));
+  const [ali, setAli] = useState(() => LS.get("goals_ali", {}));
+  const [evId, setEvId] = useState(null);
+  const [err, setErr] = useState("");
+  const [newEv, setNewEv] = useState(null);
+  const [newItem, setNewItem] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(async () => {
+    const msgs = [];
+    try { const g = await hhKvGet(GOALS_KEY); const v = g && g.events ? g : DEFAULT_GOALS; setGoals(v); LS.set("goals", v); setLoaded(true); } catch (e) { msgs.push("goal list"); }
+    try { const c = (await hhKvGet(JEN_COUNTS_KEY)) || {}; setJen(c); LS.set("goals_jen", c); } catch (e) { msgs.push("Jen's counts"); }
+    try { const c = (await getJSON(`${TT_API}/goal-counts`)).counts || {}; setAli(c); LS.set("goals_ali", c); } catch (e) { msgs.push("Alison's counts"); }
+    setErr(msgs.length ? `Couldn't load ${msgs.join(", ")}. Showing the last copy on this device.` : "");
+  }, []);
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+
+  const g = goals || DEFAULT_GOALS;
+  const ev = g.events.find(e => e.id === evId) || g.events[0];
+
+  async function save(next) {
+    setGoals(next); LS.set("goals", next);
+    if (!loaded) { toast("Still loading the saved list. Try again in a moment."); return; }
+    try { await hhKvPut(GOALS_KEY, next); } catch (e) { toast("Couldn't save. Check signal and try again."); }
+  }
+  const updEv = fn => save({ ...g, events: g.events.map(e => (e.id === ev.id ? fn(e) : e)) });
+  const updItem = (itemId, fn) => updEv(e => ({ ...e, items: e.items.map(i => (i.id === itemId ? fn(i) : i)) }));
+
+  if (!ev) return <div style={{ padding: 16 }} className="muted">No events yet.</div>;
+  const cats = [...new Set(ev.items.map(i => i.category || "Other"))];
+  let tGoal = 0, tMade = 0;
+  ev.items.forEach(i => i.sizes.forEach(s => { const k = goalKey(ev.id, i.id, s.id); tGoal += +s.goal || 0; tMade += (jen[k] || 0) + (ali[k] || 0); }));
+
+  return (
+    <div className="goals" style={{ padding: 16, overflow: "auto", flex: 1 }}>
+      <style>{`
+        .goals .gbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+        .goals select,.goals input{padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font-size:15px}
+        .goals .gcat{font-family:'Libre Baskerville',serif;font-size:17px;margin:16px 0 8px}
+        .goals .gitem{background:var(--surface,#fff);border:1px solid var(--line,#e5dccb);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+        .goals .ghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+        .goals .ghead b{font-size:16px}
+        .goals .gsize{border-top:1px solid var(--line,#eee);padding:8px 0}
+        .goals .grow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .goals .glabel{font-weight:700;min-width:80px}
+        .goals .gwho{display:flex;gap:16px;margin:6px 0 4px 4px;font-size:14px}
+        .goals .gwho span b{font-size:16px}
+        .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
+        .goals .prog div{height:100%;background:var(--walnut,#5a3e2b)}
+        .goals .lnk{background:none;border:none;color:var(--muted,#7a6a52);text-decoration:underline;cursor:pointer;font-size:13px;padding:2px}
+      `}</style>
+      <div className="gbar">
+        <select value={ev.id} onChange={e => setEvId(e.target.value)}>{g.events.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+        {newEv === null ? <button className="sbtn" onClick={() => setNewEv("")}>+ Event</button> : <>
+          <input autoFocus value={newEv} onChange={e => setNewEv(e.target.value)} placeholder="Event name" />
+          <button className="sbtn" disabled={!newEv.trim()} onClick={() => { const id = slug(newEv) + "-" + rid().slice(0, 4); save({ ...g, events: [...g.events, { id, name: newEv.trim(), items: [] }] }); setEvId(id); setNewEv(null); }}>Add</button>
+          <button className="lnk" onClick={() => setNewEv(null)}>Cancel</button></>}
+        <span className="sp" style={{ flex: 1 }} />
+        <span className="muted">{tMade} made of {tGoal} wanted</span>
+        <button className="sbtn" onClick={load}>↻ Refresh</button>
+      </div>
+      {err && <div className="muted" style={{ color: "var(--red)", marginBottom: 8 }}>{err}</div>}
+      <div className="muted" style={{ marginBottom: 6 }}>Jen enters her counts in Hen House POS, and Alison in Timber &amp; Twine POS. They show up here together.</div>
+
+      {cats.map(c => (
+        <div key={c}>
+          <div className="gcat">{c}</div>
+          {ev.items.filter(i => (i.category || "Other") === c).map(i => (
+            <div className="gitem" key={i.id}>
+              <div className="ghead"><b>{i.name}</b>
+                <button className="lnk" onClick={() => { if (confirmDel(i.name)) updEv(e => ({ ...e, items: e.items.filter(x => x.id !== i.id) })); }}>Remove</button></div>
+              {i.sizes.map(s => {
+                const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0;
+                return (
+                  <div className="gsize" key={s.id}>
+                    <div className="grow">
+                      <span className="glabel">{s.label}</span>
+                      <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center" }}>Want
+                        <input type="number" min="0" style={{ width: 80 }} defaultValue={goal || ""} placeholder="0"
+                          onBlur={e => { const v = Math.max(0, Math.floor(+e.target.value || 0)); if (v !== goal) updItem(i.id, it => ({ ...it, sizes: it.sizes.map(z => (z.id === s.id ? { ...z, goal: v } : z)) })); }} /></label>
+                      <div className="prog"><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
+                      <b>{made}{goal ? ` / ${goal}` : ""}</b>
+                      <button className="lnk" onClick={() => { if (confirmDel(`${i.name} ${s.label}`)) updItem(i.id, it => ({ ...it, sizes: it.sizes.filter(z => z.id !== s.id) })); }}>×</button>
+                    </div>
+                    <div className="gwho"><span>Alison <b>{a}</b></span><span>Jen <b>{j}</b></span></div>
+                  </div>
+                );
+              })}
+              <AddSize onAdd={label => updItem(i.id, it => ({ ...it, sizes: [...it.sizes, { id: slug(label) + "-" + rid().slice(0, 4), label, goal: 0 }] }))} />
+            </div>
+          ))}
+        </div>
+      ))}
+
+      {newItem === null ? <button className="sbtn" style={{ marginTop: 10 }} onClick={() => setNewItem({ name: "", category: "Crochet", sizes: "Small, Medium" })}>+ Add product</button> :
+        <div className="gitem" style={{ marginTop: 10 }}>
+          <div className="gbar" style={{ marginBottom: 0 }}>
+            <input autoFocus value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} placeholder="Product, e.g. Pig" />
+            <input value={newItem.category} onChange={e => setNewItem({ ...newItem, category: e.target.value })} placeholder="Type, e.g. Crochet" style={{ width: 130 }} />
+            <input value={newItem.sizes} onChange={e => setNewItem({ ...newItem, sizes: e.target.value })} placeholder="Sizes, comma separated" />
+            <button className="sbtn" disabled={!newItem.name.trim()} onClick={() => {
+              const sizes = newItem.sizes.split(",").map(s => s.trim()).filter(Boolean);
+              const item = { id: slug(newItem.name) + "-" + rid().slice(0, 4), name: newItem.name.trim(), category: newItem.category.trim() || "Other",
+                sizes: (sizes.length ? sizes : ["One size"]).map(l => ({ id: slug(l), label: l, goal: 0 })) };
+              updEv(e => ({ ...e, items: [...e.items, item] })); setNewItem(null);
+            }}>Add</button>
+            <button className="lnk" onClick={() => setNewItem(null)}>Cancel</button>
+          </div>
+        </div>}
+    </div>
+  );
+}
+function confirmDel(what) { return window.confirm(`Remove ${what} from the goals? Counts already entered are kept but won't show.`); }
+function AddSize({ onAdd }) {
+  const [v, setV] = useState(null);
+  if (v === null) return <button className="lnk" onClick={() => setV("")}>+ size</button>;
+  return <div className="grow" style={{ marginTop: 6 }}><input autoFocus value={v} onChange={e => setV(e.target.value)} placeholder="Size, e.g. Large" style={{ width: 140 }} />
+    <button className="sbtn" disabled={!v.trim()} onClick={() => { onAdd(v.trim()); setV(null); }}>Add</button><button className="lnk" onClick={() => setV(null)}>Cancel</button></div>;
+}
+
 function sizeName(m, grp) {
   if (m.sizeLabel) return m.sizeLabel;
   const n = m.name.trim();
@@ -927,6 +1066,7 @@ function App() {
       <div className="mainarea">
       <SyncBanner status={status} reload={reload} />
       {tab === "pos" && <Register catalog={catalog} settings={settings} toast={toast} />}
+      {tab === "goals" && <GoalsTab toast={toast} />}
       {tab === "sales" && <SalesTab settings={settings} toast={toast} />}
       {tab === "setup" && <SetupTab catalog={catalog} settings={settings} setSettings={setSettings} reload={reload} />}
       </div>
