@@ -482,6 +482,41 @@ const slug = s => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-
 // A product with no sizes is tracked as one line: its own total goal, counted under key "event|item|_".
 const goalRows = i => (i.sizes && i.sizes.length ? i.sizes : [{ id: "_", label: "", goal: +i.goal || 0, price: +i.price || 0, whole: true }]);
 
+const OWNERS = [["joint", "Joint"], ["jen", "Jen"], ["alison", "Alison"]];
+const ownerOf = i => (i.owner === "jen" || i.owner === "alison" ? i.owner : "joint");
+const OWNER_LABEL = { joint: "Joint", jen: "Jen only", alison: "Alison only" };
+
+function GoalSummary({ ev, jen, ali }) {
+  const lines = [];
+  ev.items.forEach(i => goalRows(i).forEach(s => {
+    const k = goalKey(ev.id, i.id, s.id), made = (jen[k] || 0) + (ali[k] || 0), goal = +s.goal || 0, price = +s.price || 0;
+    lines.push({ key: k, name: i.name + (s.whole ? "" : ` – ${s.label}`), owner: ownerOf(i), goal, made, price });
+  }));
+  const tot = o => { const l = o ? lines.filter(x => x.owner === o) : lines;
+    return { goal: l.reduce((a, x) => a + x.goal, 0), made: l.reduce((a, x) => a + x.made, 0),
+      plan: l.reduce((a, x) => a + x.goal * x.price, 0), madeVal: l.reduce((a, x) => a + Math.min(x.made, x.goal || x.made) * x.price, 0), n: l.length }; };
+  const groups = [["joint", "Joint"], ["jen", "Jen's own"], ["alison", "Alison's own"]].filter(([o]) => lines.some(x => x.owner === o));
+  const all = tot();
+  if (!lines.length) return null;
+  return (
+    <div className="gitem gsum">
+      <div className="gsumcards">
+        {[["Whole fair", all], ...groups.map(([o, l]) => [l, tot(o)])].map(([l, t]) => (
+          <div key={l}><span>{l}</span><b>{money(t.plan)}</b><small>{t.made} made of {t.goal} · {Math.max(0, t.goal - t.made)} left · {money(t.madeVal)} made so far</small></div>))}
+      </div>
+      <table>
+        <thead><tr><th>Product</th><th>Owner</th><th>Goal</th><th>Made</th><th>Left</th><th>Price</th><th>Planned value</th></tr></thead>
+        <tbody>{lines.map(l => (
+          <tr key={l.key} className={l.goal && l.made >= l.goal ? "done" : ""}>
+            <td>{l.name}</td><td>{OWNER_LABEL[l.owner]}</td><td>{l.goal || "—"}</td><td>{l.made}</td>
+            <td>{l.goal ? (l.made >= l.goal ? "✓" : l.goal - l.made) : "—"}</td><td>{l.price ? money(l.price) : "—"}</td><td>{l.price && l.goal ? money(l.goal * l.price) : "—"}</td>
+          </tr>))}</tbody>
+        <tfoot><tr><td>Total</td><td></td><td>{all.goal}</td><td>{all.made}</td><td>{Math.max(0, all.goal - all.made)}</td><td></td><td>{money(all.plan)}</td></tr></tfoot>
+      </table>
+    </div>
+  );
+}
+
 function GoalsTab({ toast }) {
   const [goals, setGoals] = useState(() => LS.get("goals", null));
   const [jen, setJen] = useState(() => LS.get("goals_jen", {}));
@@ -544,6 +579,9 @@ function GoalsTab({ toast }) {
         <div className="gbar" style={{ marginBottom: 8 }}>
           <input autoFocus={e.isNew} value={e.name} onChange={v => setEditing({ ...e, name: v.target.value })} placeholder="Product, e.g. Pig" style={{ flex: 1, minWidth: 160 }} />
           <input value={e.category} onChange={v => setEditing({ ...e, category: v.target.value })} placeholder="Type, e.g. Crochet" style={{ width: 150 }} />
+          <select value={ownerOf(e)} onChange={v => setEditing({ ...e, owner: v.target.value })} title="Whose product is this?">
+            {OWNERS.map(([v, l]) => <option key={v} value={v}>{l === "Joint" ? "Joint (both of us)" : `${l} only`}</option>)}
+          </select>
           {!hasSizes && <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center" }}>Total goal
             <input type="number" min="0" value={e.goal || ""} placeholder="0" style={{ width: 90 }} onChange={v => setEditing({ ...e, goal: Math.max(0, Math.floor(+v.target.value || 0)) })} /></label>}
         </div>
@@ -602,6 +640,15 @@ function GoalsTab({ toast }) {
         .goals .gstats b{font-size:22px;color:var(--ink,#2a241e);text-transform:none;letter-spacing:0;line-height:38px}
         .goals .gstats .done b{color:#3f7a2e}
         .goals .gnotes{width:100%;margin-top:10px;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:14px;resize:vertical;background:#fffdf8}
+        .goals .gown{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;margin-left:6px;vertical-align:middle;background:#efe7d6;color:#5a3e2b}
+        .goals .gown.jen{background:#e7efe2;color:#2d5c1a} .goals .gown.alison{background:#f6e4ea;color:#9b4a63}
+        .goals .gsum table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+        .goals .gsum th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted,#7a6a52);padding:4px 6px;border-bottom:1.5px solid var(--line,#ddd)}
+        .goals .gsum td{padding:5px 6px;border-bottom:1px solid var(--line,#eee)} .goals .gsum tfoot td{font-weight:800;border-top:1.5px solid var(--line,#ccc)}
+        .goals .gsum tr.done td{color:#3f7a2e}
+        .goals .gsumcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+        .goals .gsumcards div{background:#f6f1e6;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
+        .goals .gsumcards span{font-size:12px;color:var(--muted,#7a6a52)} .goals .gsumcards b{font-size:22px} .goals .gsumcards small{font-size:12px;color:var(--muted,#7a6a52)}
         .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
         .goals .prog div{height:100%;background:var(--walnut,#5a3e2b)}
         .goals .lnk{background:none;border:none;color:var(--muted,#7a6a52);text-decoration:underline;cursor:pointer;font-size:13px;padding:2px}
@@ -619,6 +666,7 @@ function GoalsTab({ toast }) {
       </div>
       {err && <div className="muted" style={{ color: "var(--red)", marginBottom: 8 }}>{err}</div>}
       <div className="muted" style={{ marginBottom: 6 }}>Tap + or − to count what each of you has made. Jen's counts save to Hen House and Alison's to Timber &amp; Twine, and both apps show them too.</div>
+      <GoalSummary ev={ev} jen={jen} ali={ali} />
       {editing && editing.isNew && <div className="gitem" style={{ border: "2px solid var(--walnut,#5a3e2b)" }}>{editForm()}</div>}
       {!ev.items.length && !editing && <div className="muted" style={{ marginTop: 12 }}>No products yet. Tap + Add product.</div>}
 
@@ -628,7 +676,7 @@ function GoalsTab({ toast }) {
           {ev.items.filter(i => (i.category || "Other") === c).map(i => (
             <div className="gitem" key={i.id}>
               {editing && !editing.isNew && editing.id === i.id ? editForm() : <>
-                <div className="ghead"><b>{i.name}</b>
+                <div className="ghead"><b>{i.name} <span className={"gown " + ownerOf(i)}>{OWNER_LABEL[ownerOf(i)]}</span></b>
                   <button className="sbtn" onClick={() => setEditing(JSON.parse(JSON.stringify({ ...i, category: i.category || "", goal: +i.goal || 0, sizes: i.sizes || [] })))}>✎ Edit</button></div>
                 {goalRows(i).map(s => {
                   const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0;
@@ -651,7 +699,7 @@ function GoalsTab({ toast }) {
                         {+s.price > 0 && goal > 0 && <div><span>Goal value</span><b>{money(goal * s.price)}</b></div>}
                       </div>
                       <div className="prog" style={{ margin: "8px 0 2px" }}><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
-                      <div className="gline">{counter("ali", "Alison", k, a)}{counter("jen", "Jen", k, j)}</div>
+                      <div className="gline">{ownerOf(i) !== "jen" && counter("ali", "Alison", k, a)}{ownerOf(i) !== "alison" && counter("jen", "Jen", k, j)}</div>
                     </div>
                   );
                 })}
