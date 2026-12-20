@@ -663,28 +663,8 @@ function YarnTab({ toast }) {
   const fld = (k, label, props = {}) => (
     <div style={{ flex: props.flex || 1, minWidth: props.min || 120 }}><label>{label}</label>
       <input {...props.inp} value={ed[k]} onChange={e => setEd({ ...ed, [k]: e.target.value })} /></div>);
-  return (
-    <div style={{ padding: 16, overflow: "auto", flex: 1 }} className="stack">
-      <div className="panel">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0, fontFamily: "'Libre Baskerville',serif", fontSize: 19 }}>🧶 Yarn Consignment</h2>
-          <span style={{ flex: 1 }} />
-          <button className="sbtn" style={{ background: "var(--walnut,#5a3e2b)", color: "#fff", borderColor: "var(--walnut,#5a3e2b)", fontWeight: 700 }} onClick={() => setEd(blankYarn())}>+ Add yarn</button>
-          <button className="sbtn" onClick={load}>↻ Refresh</button>
-        </div>
-        <div className="muted" style={{ margin: "6px 0 12px" }}>Yarn Jen bought and handed to Alison. The same list shows in Hen House POS.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 }}>
-          {[["All yarn", list], ["Given to Alison", given], ["Not given yet", notGiven]].map(([l, a]) => (
-            <div key={l} style={{ background: "var(--cream,#f6f1e6)", borderRadius: 10, padding: "10px 12px" }}>
-              <div className="muted" style={{ fontSize: 12 }}>{l}</div>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>{money(sum(a))}</div>
-              <div className="muted" style={{ fontSize: 12 }}>{sk(a)} skeins · {a.length} entries</div>
-            </div>))}
-        </div>
-      </div>
-
-      {ed && (
-        <div className="panel stack">
+  const formEl = ed && (
+        <div className="panel stack" style={{ border: "2px solid var(--walnut,#5a3e2b)", margin: "8px 0" }}>
           <b>{list.some(r => r.id === ed.id) ? "Edit yarn" : "Add yarn"}</b>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {fld("yarn", "Yarn", { flex: 2, min: 180, inp: { placeholder: "e.g. Bernat Blanket" } })}
@@ -708,14 +688,35 @@ function YarnTab({ toast }) {
             }}>Save</button>
           </div>
         </div>
-      )}
+      );
+  return (
+    <div style={{ padding: 16, overflow: "auto", flex: 1 }} className="stack">
+      <div className="panel">
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <h2 style={{ margin: 0, fontFamily: "'Libre Baskerville',serif", fontSize: 19 }}>🧶 Yarn Consignment</h2>
+          <span style={{ flex: 1 }} />
+          <button className="sbtn" style={{ background: "var(--walnut,#5a3e2b)", color: "#fff", borderColor: "var(--walnut,#5a3e2b)", fontWeight: 700 }} onClick={() => setEd(blankYarn())}>+ Add yarn</button>
+          <button className="sbtn" onClick={load}>↻ Refresh</button>
+        </div>
+        <div className="muted" style={{ margin: "6px 0 12px" }}>Yarn Jen bought and handed to Alison. The same list shows in Hen House POS.</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 }}>
+          {[["All yarn", list], ["Given to Alison", given], ["Not given yet", notGiven]].map(([l, a]) => (
+            <div key={l} style={{ background: "var(--cream,#f6f1e6)", borderRadius: 10, padding: "10px 12px" }}>
+              <div className="muted" style={{ fontSize: 12 }}>{l}</div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>{money(sum(a))}</div>
+              <div className="muted" style={{ fontSize: 12 }}>{sk(a)} skeins · {a.length} entries</div>
+            </div>))}
+        </div>
+      </div>
+
+      {ed && !list.some(r => r.id === ed.id) && formEl}
 
       <div className="panel">
         <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
           {[["all", "All"], ["given", "Given to Alison"], ["kept", "Not given yet"]].map(([k, l]) => <button key={k} className={"sbtn" + (show === k ? " on" : "")} onClick={() => setShow(k)}>{l}</button>)}
         </div>
         {!rows.length && <div className="muted">{ok ? "No yarn here yet. Tap + Add yarn." : "Loading…"}</div>}
-        {rows.map(r => (
+        {rows.map(r => ed && ed.id === r.id ? <div key={r.id}>{formEl}</div> : (
           <div key={r.id} onClick={() => setEd({ ...r, qty: String(r.qty), each: String(r.each || "") })}
             style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 4px", borderTop: "1px solid var(--line,#eee)", cursor: "pointer", flexWrap: "wrap" }}>
             <div style={{ flex: 2, minWidth: 180 }}><b>{r.yarn}</b>{r.color && <span className="muted"> · {r.color}</span>}
