@@ -596,6 +596,11 @@ function GoalsTab({ toast }) {
         .goals .gname{font-size:13px;color:var(--muted,#7a6a52);min-width:44px}
         .goals .gstep{width:36px;height:36px;border-radius:9px;border:1.5px solid var(--walnut,#5a3e2b);background:#fff;color:var(--walnut,#5a3e2b);font-size:20px;font-weight:800;cursor:pointer}
         .goals .gnum{min-width:28px;text-align:center;font-size:18px}
+        .goals .gstats{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+        .goals .gstats label,.goals .gstats div{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted,#7a6a52);text-transform:uppercase;letter-spacing:.03em}
+        .goals .gstats input{width:96px;font-size:18px;font-weight:700}
+        .goals .gstats b{font-size:22px;color:var(--ink,#2a241e);text-transform:none;letter-spacing:0;line-height:38px}
+        .goals .gstats .done b{color:#3f7a2e}
         .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
         .goals .prog div{height:100%;background:var(--walnut,#5a3e2b)}
         .goals .lnk{background:none;border:none;color:var(--muted,#7a6a52);text-decoration:underline;cursor:pointer;font-size:13px;padding:2px}
@@ -608,7 +613,7 @@ function GoalsTab({ toast }) {
           <button className="lnk" onClick={() => setNewEv(null)}>Cancel</button></>}
         <button className="sbtn" style={{ background: "var(--walnut,#5a3e2b)", color: "#fff", borderColor: "var(--walnut,#5a3e2b)", fontWeight: 700 }} onClick={() => setEditing(newProduct())}>+ Add product</button>
         <span style={{ flex: 1 }} />
-        <span className="muted">{tMade} made of {tGoal} wanted</span>
+        <span className="muted">{tMade} made of {tGoal} · {Math.max(0, tGoal - tMade)} remaining</span>
         <button className="sbtn" onClick={load}>↻ Refresh</button>
       </div>
       {err && <div className="muted" style={{ color: "var(--red)", marginBottom: 8 }}>{err}</div>}
@@ -628,11 +633,17 @@ function GoalsTab({ toast }) {
                   const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0;
                   return (
                     <div className={s.whole ? "" : "gsize"} key={s.id} style={s.whole ? { marginTop: 8 } : null}>
-                      <div className="grow">
-                        {!s.whole && <b style={{ minWidth: 80 }}>{s.label}</b>}
-                        <div className="prog"><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
-                        <b>{made} made{goal ? ` of ${goal}` : ""}</b>
+                      {!s.whole && <b style={{ display: "block", marginBottom: 6 }}>{s.label}</b>}
+                      <div className="gstats">
+                        <label>Total goal
+                          <input key={k + ":" + goal} type="number" min="0" defaultValue={goal || ""} placeholder="0"
+                            onBlur={e => { const v = Math.max(0, Math.floor(+e.target.value || 0)); if (v === goal) return;
+                              updItem(i.id, it => (s.whole ? { ...it, goal: v } : { ...it, sizes: it.sizes.map(z => (z.id === s.id ? { ...z, goal: v } : z)) })); }}
+                            onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }} /></label>
+                        <div><span>Made</span><b>{made}</b></div>
+                        <div className={goal && made >= goal ? "done" : ""}><span>Remaining</span><b>{goal ? (made >= goal ? "Done ✓" : goal - made) : "—"}</b></div>
                       </div>
+                      <div className="prog" style={{ margin: "8px 0 2px" }}><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
                       <div className="gline">{counter("ali", "Alison", k, a)}{counter("jen", "Jen", k, j)}</div>
                     </div>
                   );
