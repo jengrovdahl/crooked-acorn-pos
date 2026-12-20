@@ -531,6 +531,7 @@ function GoalsTab({ toast }) {
   const [err, setErr] = useState("");
   const [newEv, setNewEv] = useState(null);
   const [q, setQ] = useState("");
+  const [sortBy, setSortBy] = useState(() => LS.get("goals_sort", "added"));
   const [editing, setEditing] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -575,6 +576,12 @@ function GoalsTab({ toast }) {
   const qq = q.trim().toLowerCase();
   const shown = !qq ? ev.items : ev.items.filter(i => [i.name, i.category, i.notes, OWNER_LABEL[ownerOf(i)], ...(i.sizes || []).map(s => s.label)].join(" ").toLowerCase().includes(qq));
   const cats = [...new Set(shown.map(i => i.category || "Other"))];
+  const leftOf = i => goalRows(i).reduce((a, s) => { const k = goalKey(ev.id, i.id, s.id); return a + Math.max(0, (+s.goal || 0) - (jen[k] || 0) - (ali[k] || 0)); }, 0);
+  const sorted = [...shown];
+  if (sortBy === "az") sorted.sort((a, b) => a.name.localeCompare(b.name));
+  if (sortBy === "za") sorted.sort((a, b) => b.name.localeCompare(a.name));
+  if (sortBy === "left") sorted.sort((a, b) => leftOf(b) - leftOf(a));
+  if (sortBy === "sizes") sorted.sort((a, b) => ((a.sizes || []).length > 0) - ((b.sizes || []).length > 0));
   let tGoal = 0, tMade = 0;
   ev.items.forEach(i => goalRows(i).forEach(s => { const k = goalKey(ev.id, i.id, s.id); tGoal += +s.goal || 0; tMade += (jen[k] || 0) + (ali[k] || 0); }));
   const newProduct = () => ({ isNew: true, id: "item-" + rid(), name: "", category: "Crochet", goal: 0, sizes: [] });
@@ -665,6 +672,9 @@ function GoalsTab({ toast }) {
         .goals .gswap{display:flex;flex-wrap:wrap;gap:4px;border-top:1px solid var(--line,#e5dccb);padding-top:6px}
         .goals .gswap button{font-size:11px;padding:4px 8px;border-radius:7px;border:1px solid var(--line,#d8cdb8);background:#fff;cursor:pointer;color:var(--walnut,#5a3e2b)}
         .goals .gsearch{padding:7px 10px;border:1px solid var(--line,#d8cdb8);border-radius:8px;font-size:14px;min-width:200px}
+        .goals .gsort{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 10px;font-size:13px;color:var(--muted,#7a6a52)}
+        .goals .gsort button{font-size:12px;padding:5px 10px;border-radius:16px;border:1px solid var(--line,#d8cdb8);background:#fff;cursor:pointer}
+        .goals .gsort button.on{background:var(--walnut,#5a3e2b);color:#fff;border-color:var(--walnut,#5a3e2b)}
         .goals .gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
         .goals .gwide{grid-column:1/-1}
         .goals .gtile{background:var(--surface,#fff);border:1px solid var(--line,#e5dccb);border-top:4px solid #b9a17e;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -711,12 +721,14 @@ function GoalsTab({ toast }) {
       {editing && editing.isNew && <div className="gitem" style={{ border: "2px solid var(--walnut,#5a3e2b)" }}>{editForm()}</div>}
       {!ev.items.length && !editing && <div className="muted" style={{ marginTop: 12 }}>No products yet. Tap + Add product.</div>}
 
+      {ev.items.length > 1 && <div className="gsort">Sort:{[["added", "Order added"], ["az", "A–Z"], ["za", "Z–A"], ["left", "Most left to make"], ["sizes", "Sizes last"]].map(([v, l]) =>
+        <button key={v} className={sortBy === v ? "on" : ""} onClick={() => { setSortBy(v); LS.set("goals_sort", v); }}>{l}</button>)}</div>}
       {qq && !shown.length && <p style={{ color: "var(--muted,#7a6a52)" }}>No products match “{q}”.</p>}
       {cats.map(c => (
         <div key={c}>
           <div className="gcat">{c}</div>
           <div className="gtiles">
-          {shown.filter(i => (i.category || "Other") === c).map(i => (
+          {sorted.filter(i => (i.category || "Other") === c).map(i => (
             editing && !editing.isNew && editing.id === i.id ? <div className="gitem gwide" key={i.id}>{editForm()}</div> :
             <div className={"gtile own-" + ownerOf(i)} key={i.id}>
               <div className="gthead">
