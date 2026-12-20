@@ -487,6 +487,7 @@ function GoalsTab({ toast }) {
   const [err, setErr] = useState("");
   const [newEv, setNewEv] = useState(null);
   const [newItem, setNewItem] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
@@ -550,8 +551,35 @@ function GoalsTab({ toast }) {
           <div className="gcat">{c}</div>
           {ev.items.filter(i => (i.category || "Other") === c).map(i => (
             <div className="gitem" key={i.id}>
+              {editing && editing.id === i.id ? (
+                <div style={{ marginBottom: 8 }}>
+                  <div className="gbar" style={{ marginBottom: 6 }}>
+                    <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} placeholder="Product name" />
+                    <input value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })} placeholder="Type, e.g. Crochet" style={{ width: 140 }} />
+                  </div>
+                  {editing.sizes.map((s, n) => (
+                    <div className="grow" key={s.id} style={{ marginBottom: 6 }}>
+                      <input value={s.label} onChange={e => setEditing({ ...editing, sizes: editing.sizes.map((z, m) => (m === n ? { ...z, label: e.target.value } : z)) })} placeholder="Size name" style={{ width: 160 }} />
+                      <label className="muted" style={{ display: "flex", gap: 6, alignItems: "center" }}>Want
+                        <input type="number" min="0" value={s.goal || ""} placeholder="0" style={{ width: 80 }} onChange={e => setEditing({ ...editing, sizes: editing.sizes.map((z, m) => (m === n ? { ...z, goal: Math.max(0, Math.floor(+e.target.value || 0)) } : z)) })} /></label>
+                      <button className="lnk" disabled={n === 0} onClick={() => { const a = [...editing.sizes]; [a[n - 1], a[n]] = [a[n], a[n - 1]]; setEditing({ ...editing, sizes: a }); }}>↑</button>
+                      <button className="lnk" disabled={n === editing.sizes.length - 1} onClick={() => { const a = [...editing.sizes]; [a[n + 1], a[n]] = [a[n], a[n + 1]]; setEditing({ ...editing, sizes: a }); }}>↓</button>
+                    </div>
+                  ))}
+                  <div className="grow">
+                    <button className="sbtn" disabled={!editing.name.trim() || editing.sizes.some(s => !s.label.trim())} onClick={() => {
+                      const ed = { ...editing, name: editing.name.trim(), category: editing.category.trim() || "Other", sizes: editing.sizes.map(s => ({ ...s, label: s.label.trim() })) };
+                      updItem(i.id, () => ed); setEditing(null);
+                    }}>Save</button>
+                    <button className="lnk" onClick={() => setEditing(null)}>Cancel</button>
+                    <span className="sp" style={{ flex: 1 }} />
+                    <button className="lnk" onClick={() => { if (confirmDel(i.name)) { updEv(e => ({ ...e, items: e.items.filter(x => x.id !== i.id) })); setEditing(null); } }}>Remove product</button>
+                  </div>
+                </div>
+              ) : (
               <div className="ghead"><b>{i.name}</b>
-                <button className="lnk" onClick={() => { if (confirmDel(i.name)) updEv(e => ({ ...e, items: e.items.filter(x => x.id !== i.id) })); }}>Remove</button></div>
+                <button className="sbtn" onClick={() => setEditing(JSON.parse(JSON.stringify({ ...i, category: i.category || "" })))}>✎ Edit</button></div>
+              )}
               {i.sizes.map(s => {
                 const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0;
                 return (
