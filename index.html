@@ -478,7 +478,7 @@ function SizeModal({ g, cart, onClose, onPick }) {
         const out = m.trackStock && m.stock <= 0 && !m.variablePrice;
         return (
           <button key={m.id} className="btn ghost" onClick={() => onPick(m)}
-            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", fontSize: 16, fontWeight: 700, opacity: out ? .55 : 1, borderColor: inCart ? BRANDS[m.brand].color : undefined }}>
+            style={{ display: "flex", width: "100%", gap: 16, justifyContent: "space-between", alignItems: "center", padding: "14px 16px", fontSize: 16, fontWeight: 700, opacity: out ? .55 : 1, borderColor: inCart ? BRANDS[m.brand].color : undefined }}>
             <span>{sizeName(m, g.name)}{out ? " (out)" : ""}</span>
             <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {inCart > 0 && <span style={{ fontSize: 11, color: BRANDS[m.brand].color }}>IN CART: {inCart}</span>}
@@ -487,7 +487,7 @@ function SizeModal({ g, cart, onClose, onPick }) {
           </button>
         );
       })}
-      <button className="btn ghost" onClick={onClose}>Cancel</button>
+      <button className="btn ghost" style={{ width: "100%" }} onClick={onClose}>Cancel</button>
     </div></div>
   );
 }
