@@ -486,6 +486,12 @@ const OWNERS = [["joint", "Joint"], ["jen", "Jen"], ["alison", "Alison"]];
 const ownerOf = i => (i.owner === "jen" || i.owner === "alison" ? i.owner : "joint");
 const OWNER_LABEL = { joint: "Joint", jen: "Jen only", alison: "Alison only" };
 
+function NoteBox({ value, onSave }) {
+  const [open, setOpen] = useState(false);
+  if (!open) return <button className="gnote" onClick={() => setOpen(true)}>{value ? `📝 ${value}` : "📝 Add note"}</button>;
+  return <textarea className="gnotes" autoFocus defaultValue={value} rows={3} placeholder="Notes (pattern, colors, who's making what…)"
+    onBlur={e => { const v = e.target.value.trim(); setOpen(false); if (v !== value) onSave(v); }} />;
+}
 function GoalSummary({ ev, jen, ali }) {
   const lines = [];
   ev.items.forEach(i => goalRows(i).forEach(s => {
@@ -649,6 +655,28 @@ function GoalsTab({ toast }) {
         .goals .gsumcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
         .goals .gsumcards div{background:#f6f1e6;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
         .goals .gsumcards span{font-size:12px;color:var(--muted,#7a6a52)} .goals .gsumcards b{font-size:22px} .goals .gsumcards small{font-size:12px;color:var(--muted,#7a6a52)}
+        .goals .gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+        .goals .gwide{grid-column:1/-1}
+        .goals .gtile{background:var(--surface,#fff);border:1px solid var(--line,#e5dccb);border-top:4px solid #b9a17e;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+        .goals .gtile.own-jen{border-top-color:#2d5c1a} .goals .gtile.own-alison{border-top-color:#b8677e}
+        .goals .gthead{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+        .goals .gthead b{font-size:15px;display:block;line-height:1.25}
+        .goals .gthead .gown{margin-left:0;display:inline-block;margin-top:3px}
+        .goals .gicon{border:1px solid var(--line,#ddd);background:#fff;border-radius:8px;width:30px;height:30px;cursor:pointer;flex:none}
+        .goals .gtrow{border-top:1px dashed var(--line,#e5dccb);padding-top:6px}
+        .goals .gtrow:first-of-type{border-top:none;padding-top:0}
+        .goals .gtsize{font-weight:700;font-size:13px;margin-bottom:2px}
+        .goals .gtnums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-items:end}
+        .goals .gtnums label,.goals .gtnums div{display:flex;flex-direction:column;font-size:10px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted,#7a6a52)}
+        .goals .gtnums input{width:100%;padding:4px 6px;font-size:15px;font-weight:700}
+        .goals .gtnums b{font-size:17px;color:var(--ink,#2a241e);line-height:30px}
+        .goals .gtnums .done b{color:#3f7a2e}
+        .goals .gtcount{display:flex;justify-content:space-between;gap:6px;margin-top:4px}
+        .goals .gtcount .gstep{width:28px;height:28px;font-size:16px;border-radius:7px}
+        .goals .gtcount .gnum{min-width:20px;font-size:15px}
+        .goals .gtcount .gname{min-width:0;font-size:12px}
+        .goals .gtval{font-size:11px;color:var(--muted,#7a6a52)}
+        .goals .gnote{background:none;border:none;text-align:left;font-size:12px;color:var(--muted,#7a6a52);cursor:pointer;padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
         .goals .prog div{height:100%;background:var(--walnut,#5a3e2b)}
         .goals .lnk{background:none;border:none;color:var(--muted,#7a6a52);text-decoration:underline;cursor:pointer;font-size:13px;padding:2px}
@@ -673,41 +701,43 @@ function GoalsTab({ toast }) {
       {cats.map(c => (
         <div key={c}>
           <div className="gcat">{c}</div>
+          <div className="gtiles">
           {ev.items.filter(i => (i.category || "Other") === c).map(i => (
-            <div className="gitem" key={i.id}>
-              {editing && !editing.isNew && editing.id === i.id ? editForm() : <>
-                <div className="ghead"><b>{i.name} <span className={"gown " + ownerOf(i)}>{OWNER_LABEL[ownerOf(i)]}</span></b>
-                  <button className="sbtn" onClick={() => setEditing(JSON.parse(JSON.stringify({ ...i, category: i.category || "", goal: +i.goal || 0, sizes: i.sizes || [] })))}>✎ Edit</button></div>
-                {goalRows(i).map(s => {
-                  const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0;
-                  return (
-                    <div className={s.whole ? "" : "gsize"} key={s.id} style={s.whole ? { marginTop: 8 } : null}>
-                      {!s.whole && <b style={{ display: "block", marginBottom: 6 }}>{s.label}</b>}
-                      <div className="gstats">
-                        <label>Total goal
-                          <input key={k + ":" + goal} type="number" min="0" defaultValue={goal || ""} placeholder="0"
-                            onBlur={e => { const v = Math.max(0, Math.floor(+e.target.value || 0)); if (v === goal) return;
-                              updItem(i.id, it => (s.whole ? { ...it, goal: v } : { ...it, sizes: it.sizes.map(z => (z.id === s.id ? { ...z, goal: v } : z)) })); }}
-                            onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }} /></label>
-                        <label>Sale price
-                          <input key={k + ":p" + (s.price || "")} type="number" min="0" step="0.5" defaultValue={s.price || ""} placeholder="$0"
-                            onBlur={e => { const v = Math.max(0, Math.round((+e.target.value || 0) * 100) / 100); if (v === (+s.price || 0)) return;
-                              updItem(i.id, it => (s.whole ? { ...it, price: v } : { ...it, sizes: it.sizes.map(z => (z.id === s.id ? { ...z, price: v } : z)) })); }}
-                            onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }} /></label>
-                        <div><span>Made</span><b>{made}</b></div>
-                        <div className={goal && made >= goal ? "done" : ""}><span>Remaining</span><b>{goal ? (made >= goal ? "Done ✓" : goal - made) : "—"}</b></div>
-                        {+s.price > 0 && goal > 0 && <div><span>Goal value</span><b>{money(goal * s.price)}</b></div>}
-                      </div>
-                      <div className="prog" style={{ margin: "8px 0 2px" }}><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
-                      <div className="gline">{ownerOf(i) !== "jen" && counter("ali", "Alison", k, a)}{ownerOf(i) !== "alison" && counter("jen", "Jen", k, j)}</div>
+            editing && !editing.isNew && editing.id === i.id ? <div className="gitem gwide" key={i.id}>{editForm()}</div> :
+            <div className={"gtile own-" + ownerOf(i)} key={i.id}>
+              <div className="gthead">
+                <div><b>{i.name}</b><span className={"gown " + ownerOf(i)}>{OWNER_LABEL[ownerOf(i)]}</span></div>
+                <button className="gicon" title="Edit" onClick={() => setEditing(JSON.parse(JSON.stringify({ ...i, category: i.category || "", goal: +i.goal || 0, sizes: i.sizes || [] })))}>✎</button>
+              </div>
+              {goalRows(i).map(s => {
+                const k = goalKey(ev.id, i.id, s.id), j = jen[k] || 0, a = ali[k] || 0, made = j + a, goal = +s.goal || 0, done = goal && made >= goal;
+                const field = (name, val, ph, step) => (
+                  <input key={k + name + val} type="number" min="0" step={step || 1} defaultValue={val || ""} placeholder={ph}
+                    onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
+                    onBlur={e => { let v = +e.target.value || 0; v = name === "price" ? Math.round(v * 100) / 100 : Math.floor(v); v = Math.max(0, v); if (v === (+val || 0)) return;
+                      updItem(i.id, it => (s.whole ? { ...it, [name]: v } : { ...it, sizes: it.sizes.map(z => (z.id === s.id ? { ...z, [name]: v } : z)) })); }} />);
+                return (
+                  <div className="gtrow" key={s.id}>
+                    {!s.whole && <div className="gtsize">{s.label}</div>}
+                    <div className="gtnums">
+                      <label>Goal{field("goal", goal, "0")}</label>
+                      <label>Price{field("price", s.price, "$")}</label>
+                      <div><span>Made</span><b>{made}</b></div>
+                      <div className={done ? "done" : ""}><span>Left</span><b>{goal ? (done ? "✓" : goal - made) : "—"}</b></div>
                     </div>
-                  );
-                })}
-                <textarea className="gnotes" key={i.id + ":" + (i.notes || "")} defaultValue={i.notes || ""} placeholder="Notes (pattern, colors, who's making what…)" rows={2}
-                  onBlur={e => { const v = e.target.value.trim(); if (v !== (i.notes || "")) updItem(i.id, it => ({ ...it, notes: v })); }} />
-              </>}
+                    <div className="prog"><div style={{ width: `${goal ? Math.min(100, (made / goal) * 100) : 0}%` }} /></div>
+                    <div className="gtcount">
+                      {ownerOf(i) !== "jen" && counter("ali", "Alison", k, a)}
+                      {ownerOf(i) !== "alison" && counter("jen", "Jen", k, j)}
+                    </div>
+                    {+s.price > 0 && goal > 0 && <div className="gtval">Goal value {money(goal * s.price)}</div>}
+                  </div>
+                );
+              })}
+              <NoteBox value={i.notes || ""} onSave={v => updItem(i.id, it => ({ ...it, notes: v }))} />
             </div>
           ))}
+          </div>
         </div>
       ))}
     </div>
