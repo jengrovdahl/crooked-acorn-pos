@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<title>The Hodgepodgery — Joint Market POS</title>
+<title>The Crooked Acorn — Joint Market POS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -142,13 +142,13 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
 <script type="text/babel" data-presets="react">
 /* ================================================================
-   THE HODGEPODGERY — joint market POS for Hen House & Co + Timber & Twine
+   THE CROOKED ACORN — joint market POS for Hen House & Co + Timber & Twine
    - Pulls each brand's live product catalog from its own POS backend.
    - One cart, one customer payment. On checkout the sale is split:
        Hen House lines  -> Hen House DB (hhc_sales, stock, FIFO lots, /sale)
        Timber & Twine   -> Timber & Twine DB (/sale)
    - The full combined sale is also kept in this app's own ledger
-     (on this device first, then the Hodgepodgery Turso DB).
+     (on this device first, then the booth's Turso DB).
    - Every write is saved on the device FIRST and retried until it
      lands, and every write is idempotent, so a dropped connection
      can't lose or double a sale.
@@ -270,7 +270,7 @@ function hhRecord(sale) {
     items: h.lines.map(l => ({ id: l.id, name: l.name, price: l.basePrice ?? l.price, ep: l.price, taxable: !!l.taxable, qty: l.qty, emoji: l.emoji || "🛍️", onSale: !!l.onSale, isCustom: !!l.isCustom, cartKey: l.key })),
     subtotal: h.subtotal, taxAmt: h.tax, discount: 0, total: h.total,
     payMethod: hhPayName(sale.paymentMethod),
-    notes: `${sale.booth || "The Hodgepodgery"} joint booth (collected by ${sale.collectedBy})`,
+    notes: `${sale.booth || "The Crooked Acorn"} joint booth (collected by ${sale.collectedBy})`,
     squareTxId: null,
     eventId: h.eventId || null, eventName: h.eventName || null, eventLocation: h.eventLocation || null,
     locIdx: h.locIdx, taxLocation: h.locName,
@@ -358,7 +358,7 @@ async function syncAll() {
       let sale = s0;
       try { if (sale.hh && !sale.hhSynced) sale = await syncHH(sale); } catch (e) { lastError = `Hen House: ${e.message}`; }
       try { if (sale.tt && !sale.ttSynced) sale = await syncTT(sale); } catch (e) { lastError = `Timber & Twine: ${e.message}`; }
-      try { sale = await syncLedger(sale); } catch (e) { lastError = lastError || `Hodgepodgery ledger: ${e.message}`; }
+      try { sale = await syncLedger(sale); } catch (e) { lastError = lastError || `Crooked Acorn ledger: ${e.message}`; }
     }
   } finally {
     syncing = false; netSet({ syncing: false, lastError });
@@ -373,7 +373,7 @@ function pendingCount(l) {
 }
 
 const DEFAULT_SETTINGS = {
-  booth: "The Hodgepodgery",
+  booth: "The Crooked Acorn",
   location: "Blooming Prairie",
   hhEventId: "", ttEventId: "event-none", ttCreatorId: "creator-alison",
   hhOwner: "Jen", ttOwner: "Alison",
@@ -430,7 +430,7 @@ function Sidebar({ tab, setTab }) {
   return (
     <div className="side">
       <div className="logo">
-        <div className="t">The<br />Hodgepodgery</div>
+        <div className="t">The<br />Crooked Acorn</div>
         <div className="s"><span style={{ color: "#A9D18E" }}>Hen House &amp; Co</span><br /><span style={{ color: "#F2B8C8" }}>Timber &amp; Twine</span></div>
       </div>
       <nav>
@@ -743,7 +743,7 @@ function SalesTab({ settings, toast }) {
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `Hodgepodgery sales ${from} to ${to}.csv`;
+    a.download = `Crooked Acorn sales ${from} to ${to}.csv`;
     a.click();
   }
 
@@ -853,7 +853,7 @@ function SetupTab({ catalog, settings, setSettings, reload }) {
       </div>
       <div className="panel stack">
         <h2>Connections</h2>
-        <div><label>Hodgepodgery ledger URL</label><input value={s.ledgerApi} onChange={e => set("ledgerApi", e.target.value.trim().replace(/\/$/, ""))} placeholder="Leave blank to keep the ledger on this device only" /></div>
+        <div><label>Crooked Acorn ledger URL</label><input value={s.ledgerApi} onChange={e => set("ledgerApi", e.target.value.trim().replace(/\/$/, ""))} placeholder="Leave blank to keep the ledger on this device only" /></div>
         <div className="muted">Hen House: {HH_API.replace("https://", "")}<br />Timber &amp; Twine: {TT_API.replace("https://", "")}</div>
         <button className="btn ghost" onClick={reload}>Reload both catalogs</button>
       </div>

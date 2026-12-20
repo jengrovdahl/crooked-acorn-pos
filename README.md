@@ -1,4 +1,4 @@
-# The Hodgepodgery POS
+# The Crooked Acorn POS
 
 Joint market register for **Hen House & Co** and **Timber & Twine**.
 
@@ -7,7 +7,7 @@ Joint market register for **Hen House & Co** and **Timber & Twine**.
 - The customer pays once. At checkout, each brand's lines are split out and saved permanently to that brand's own database:
   - **Hen House:** sales list, stock, FIFO inventory lots, and `/sale`, exactly as the Hen House app records them
   - **Timber & Twine:** `/sale`, with the event and creator picked in Setup
-- The combined sale also goes into this app's own ledger: on the device first, then the Hodgepodgery Turso database.
+- The combined sale also goes into this app's own ledger: on the device first, then the booth's Turso database (still named `hodgepodgery` behind the scenes).
 - Every sale is saved on the device before anything is sent. It retries every 20 seconds until both brands have it. Sale IDs make every write safe to repeat.
 - The Sales tab shows totals per brand, works out who owes whom based on who collected each payment, verifies that every sale is in both brands' records, and exports a CSV.
 

@@ -1,4 +1,4 @@
-// The Hodgepodgery ledger proxy — Cloudflare Worker in front of its own Turso DB.
+// The Crooked Acorn ledger proxy (deployed name: hodgepodgery-proxy) — Cloudflare Worker in front of its own Turso DB.
 // Stores the joint app's copy of every booth sale. Each brand's sales are
 // still written permanently to that brand's own database by the app itself.
 //
