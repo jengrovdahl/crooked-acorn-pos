@@ -511,13 +511,13 @@ function GoalSummary({ ev, jen, ali }) {
           <div key={l}><span>{l}</span><b>{money(t.plan)}</b><small>{t.made} made of {t.goal} · {Math.max(0, t.goal - t.made)} left · {money(t.madeVal)} made so far</small></div>))}
       </div>
       <table>
-        <thead><tr><th>Product</th><th>Owner</th><th>Goal</th><th>Made</th><th>Left</th><th>Price</th><th>Planned value</th></tr></thead>
+        <thead><tr><th>Product</th><th>Owner</th><th>Goal</th><th>Made</th><th>Left</th><th>Price</th><th>Planned value</th><th>Made value</th></tr></thead>
         <tbody>{lines.map(l => (
           <tr key={l.key} className={l.goal && l.made >= l.goal ? "done" : ""}>
             <td>{l.name}</td><td>{OWNER_LABEL[l.owner]}</td><td>{l.goal || "—"}</td><td>{l.made}</td>
-            <td>{l.goal ? (l.made >= l.goal ? "✓" : l.goal - l.made) : "—"}</td><td>{l.price ? money(l.price) : "—"}</td><td>{l.price && l.goal ? money(l.goal * l.price) : "—"}</td>
+            <td>{l.goal ? (l.made >= l.goal ? "✓" : l.goal - l.made) : "—"}</td><td>{l.price ? money(l.price) : "—"}</td><td>{l.price && l.goal ? money(l.goal * l.price) : "—"}</td><td>{l.price && l.made ? money(Math.min(l.made, l.goal || l.made) * l.price) : "—"}</td>
           </tr>))}</tbody>
-        <tfoot><tr><td>Total</td><td></td><td>{all.goal}</td><td>{all.made}</td><td>{Math.max(0, all.goal - all.made)}</td><td></td><td>{money(all.plan)}</td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td></td><td>{all.goal}</td><td>{all.made}</td><td>{Math.max(0, all.goal - all.made)}</td><td></td><td>{money(all.plan)}</td><td>{money(all.madeVal)}</td></tr></tfoot>
       </table>
     </div>
   );
@@ -671,10 +671,11 @@ function GoalsTab({ toast }) {
         .goals .gtnums input{width:100%;padding:4px 6px;font-size:15px;font-weight:700}
         .goals .gtnums b{font-size:17px;color:var(--ink,#2a241e);line-height:30px}
         .goals .gtnums .done b{color:#3f7a2e}
-        .goals .gtcount{display:flex;justify-content:space-between;gap:6px;margin-top:4px}
+        .goals .gtcount{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+        .goals .gtcount .gcount{justify-content:space-between}
         .goals .gtcount .gstep{width:28px;height:28px;font-size:16px;border-radius:7px}
         .goals .gtcount .gnum{min-width:20px;font-size:15px}
-        .goals .gtcount .gname{min-width:0;font-size:12px}
+        .goals .gtcount .gname{flex:1;font-size:13px}
         .goals .gtval{font-size:11px;color:var(--muted,#7a6a52)}
         .goals .gnote{background:none;border:none;text-align:left;font-size:12px;color:var(--muted,#7a6a52);cursor:pointer;padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .goals .prog{height:8px;background:#eee;border-radius:5px;overflow:hidden;flex:1;min-width:80px}
