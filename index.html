@@ -496,26 +496,26 @@ function GoalSummary({ ev, jen, ali }) {
   const lines = [];
   ev.items.forEach(i => goalRows(i).forEach(s => {
     const k = goalKey(ev.id, i.id, s.id), made = (jen[k] || 0) + (ali[k] || 0), goal = +s.goal || 0, price = +s.price || 0;
-    lines.push({ key: k, name: i.name + (s.whole ? "" : ` – ${s.label}`), owner: ownerOf(i), goal, made, price });
+    lines.push({ key: k, name: i.name + (s.whole ? "" : ` – ${s.label}`), owner: ownerOf(i), goal, made, price, j: jen[k] || 0, a: ali[k] || 0 });
   }));
   const tot = o => { const l = o ? lines.filter(x => x.owner === o) : lines;
     return { goal: l.reduce((a, x) => a + x.goal, 0), made: l.reduce((a, x) => a + x.made, 0),
-      plan: l.reduce((a, x) => a + x.goal * x.price, 0), madeVal: l.reduce((a, x) => a + Math.min(x.made, x.goal || x.made) * x.price, 0), n: l.length }; };
+      plan: l.reduce((a, x) => a + x.goal * x.price, 0), madeVal: l.reduce((a, x) => a + x.made * x.price, 0), n: l.length, a: l.reduce((s, x) => s + x.a, 0), j: l.reduce((s, x) => s + x.j, 0), aVal: l.reduce((s, x) => s + x.a * x.price, 0), jVal: l.reduce((s, x) => s + x.j * x.price, 0) }; };
   const groups = [["joint", "Joint"], ["jen", "Jen's own"], ["alison", "Alison's own"]].filter(([o]) => lines.some(x => x.owner === o));
   const all = tot();
   if (!lines.length) return null;
   return (
     <div className="gitem gsum">
       <div className="gsumcards">
-        {[["Whole fair", all], ...groups.map(([o, l]) => [l, tot(o)])].map(([l, t]) => (
-          <div key={l}><span>{l}</span><b>{money(t.plan)}</b><small>{t.made} made of {t.goal} · {Math.max(0, t.goal - t.made)} left · {money(t.madeVal)} made so far</small></div>))}
+        {[["Alison", all.aVal, `${all.a} made`], ["Jen", all.jVal, `${all.j} made`], ["Total made", all.madeVal, `${all.made} of ${all.goal} goal · ${money(all.plan)} planned`]].map(([l, v, sub]) => (
+          <div key={l}><span>{l}</span><b>{money(v)}</b><small>{sub}</small></div>))}
       </div>
       <table>
         <thead><tr><th>Product</th><th>Owner</th><th>Goal</th><th>Made</th><th>Left</th><th>Price</th><th>Planned value</th><th>Made value</th></tr></thead>
         <tbody>{lines.map(l => (
           <tr key={l.key} className={l.goal && l.made >= l.goal ? "done" : ""}>
             <td>{l.name}</td><td>{OWNER_LABEL[l.owner]}</td><td>{l.goal || "—"}</td><td>{l.made}</td>
-            <td>{l.goal ? (l.made >= l.goal ? "✓" : l.goal - l.made) : "—"}</td><td>{l.price ? money(l.price) : "—"}</td><td>{l.price && l.goal ? money(l.goal * l.price) : "—"}</td><td>{l.price && l.made ? money(Math.min(l.made, l.goal || l.made) * l.price) : "—"}</td>
+            <td>{l.goal ? (l.made >= l.goal ? "✓" : l.goal - l.made) : "—"}</td><td>{l.price ? money(l.price) : "—"}</td><td>{l.price && l.goal ? money(l.goal * l.price) : "—"}</td><td>{l.price && l.made ? money(l.made * l.price) : "—"}</td>
           </tr>))}</tbody>
         <tfoot><tr><td>Total</td><td></td><td>{all.goal}</td><td>{all.made}</td><td>{Math.max(0, all.goal - all.made)}</td><td></td><td>{money(all.plan)}</td><td>{money(all.madeVal)}</td></tr></tfoot>
       </table>
