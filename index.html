@@ -399,6 +399,7 @@ function useCatalog() {
       next.hhProducts = prods.filter(p => p.active !== false).map(p => ({
         brand: "hh", id: p.id, name: p.name, category: p.cat || "Other", price: hhEffPrice(p), basePrice: +p.price,
         onSale: hhEffPrice(p) < +p.price, taxable: !!p.taxable, stock: +p.stock || 0, trackStock: true, emoji: p.emoji,
+        grp: (p.grp || "").trim() || null, sizeLabel: p.sizeLabel || null,
       }));
       next.hhEvents = (settings && settings.events) || [];
       st.hh = "live";
@@ -461,18 +462,50 @@ function SyncBanner({ status, reload }) {
 }
 
 const CAT_EMOJI = { crochet: "🧶", "wood décor": "🪵", "wood decor": "🪵" };
+function sizeName(m, grp) {
+  if (m.sizeLabel) return m.sizeLabel;
+  const n = m.name.trim();
+  if (grp && n.toLowerCase().startsWith(grp.toLowerCase())) { const rest = n.slice(grp.length).replace(/^[\s\-–—:]+/, "").trim(); if (rest) return rest; }
+  return n;
+}
+
+function SizeModal({ g, cart, onClose, onPick }) {
+  return (
+    <div className="modal-bg" onClick={onClose}><div className="modal stack" style={{ maxWidth: 360 }} onClick={e => e.stopPropagation()}>
+      <h2>{g.name}</h2>
+      {g.members.map(m => {
+        const inCart = cart.filter(l => l.brand === m.brand && l.id === m.id).reduce((a, l) => a + l.qty, 0);
+        const out = m.trackStock && m.stock <= 0 && !m.variablePrice;
+        return (
+          <button key={m.id} className="btn ghost" onClick={() => onPick(m)}
+            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", fontSize: 16, fontWeight: 700, opacity: out ? .55 : 1, borderColor: inCart ? BRANDS[m.brand].color : undefined }}>
+            <span>{sizeName(m, g.name)}{out ? " (out)" : ""}</span>
+            <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {inCart > 0 && <span style={{ fontSize: 11, color: BRANDS[m.brand].color }}>IN CART: {inCart}</span>}
+              <span>{money(m.price)}</span>
+            </span>
+          </button>
+        );
+      })}
+      <button className="btn ghost" onClick={onClose}>Cancel</button>
+    </div></div>
+  );
+}
+
 function ProductCard({ p, onAdd }) {
-  const out = p.trackStock && p.stock <= 0 && !p.variablePrice;
-  const low = p.trackStock && !p.variablePrice && p.stock > 0 && p.stock <= 3;
+  const ms = p.isGroup ? p.members : [p];
+  const out = ms.every(m => m.trackStock && m.stock <= 0 && !m.variablePrice);
+  const low = !p.isGroup && p.trackStock && !p.variablePrice && p.stock > 0 && p.stock <= 3;
   const b = BRANDS[p.brand];
   return (
     <button className={"card" + (out ? " out" : "")} style={{ "--bc": b.color }} onClick={() => onAdd(p)} title={b.name}>
       <div className="em">{p.emoji || CAT_EMOJI[p.category.toLowerCase()] || "🛍️"}</div>
       <div className="nm">{p.name}</div>
-      <div className="pr">{p.variablePrice ? "Set price" : money(p.price)}{p.onSale && " 🏷️"}</div>
+      <div className="pr">{p.isGroup ? (p.price === p.hi ? money(p.price) : `${money(p.price)} – ${money(p.hi)}`) : p.variablePrice ? "Set price" : money(p.price)}{!p.isGroup && p.onSale && " 🏷️"}</div>
       <div className="tags">
         <span className="bt">{p.brand === "hh" ? "Hen House" : "Timber & Twine"}</span>
-        {p.taxable && <span className="tx">TAX INCL</span>}
+        {p.isGroup && <span className="tx">{p.members.length} SIZES</span>}
+        {!p.isGroup && p.taxable && <span className="tx">TAX INCL</span>}
         {low && <span className="lw">LOW: {p.stock}</span>}
         {out && <span className="lw">OUT</span>}
       </div>
@@ -606,12 +639,22 @@ function Register({ catalog, settings, toast }) {
     const list = allProducts
       .filter(p => cat === "All" || p.category.trim().toLowerCase() === cat.toLowerCase())
       .filter(p => brandFilter === "all" || p.brand === brandFilter)
-      .filter(p => !ql || p.name.toLowerCase().includes(ql) || p.category.toLowerCase().includes(ql));
+      .filter(p => !ql || p.name.toLowerCase().includes(ql) || p.category.toLowerCase().includes(ql) || (p.grp || "").toLowerCase().includes(ql));
+    // Sizes that share a group (set in Hen House POS) become one card, like Hen House shows them
+    const tiles = []; const gi = {};
+    list.forEach(p => {
+      if (!p.grp) { tiles.push(p); return; }
+      const k = p.brand + "|" + p.grp;
+      if (gi[k] === undefined) { gi[k] = tiles.length; tiles.push({ isGroup: true, brand: p.brand, id: "grp:" + p.grp, name: p.grp, category: p.category, emoji: p.emoji, members: [] }); }
+      tiles[gi[k]].members.push(p);
+    });
+    tiles.forEach(t => { if (t.isGroup) { t.members.sort((a, b) => a.price - b.price); t.price = t.members[0].price; t.hi = t.members[t.members.length - 1].price; } });
     const by = { az: (a, b) => a.name.localeCompare(b.name), za: (a, b) => b.name.localeCompare(a.name),
-                 pu: (a, b) => a.price - b.price || a.name.localeCompare(b.name), pd: (a, b) => b.price - a.price || a.name.localeCompare(b.name) };
-    return list.sort(by[sort]);
+                 pu: (a, b) => a.price - b.price || a.name.localeCompare(b.name), pd: (a, b) => (b.hi || b.price) - (a.hi || a.price) || a.name.localeCompare(b.name) };
+    return tiles.sort(by[sort]);
   }, [allProducts, cat, brandFilter, q, sort]);
 
+  const [sizePick, setSizePick] = useState(null);
   const add = useCallback(p => {
     setCart(prev => {
       const ex = prev.find(l => l.brand === p.brand && l.id === p.id && !p.variablePrice && !p.isCustom);
@@ -663,11 +706,12 @@ function Register({ catalog, settings, toast }) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search…" />
         </div>
         <div className="pgrid">
-          {products.map(p => <ProductCard key={p.brand + p.id} p={p} onAdd={add} />)}
+          {products.map(p => <ProductCard key={p.brand + p.id} p={p} onAdd={p.isGroup ? setSizePick : add} />)}
           {!products.length && <div className="muted">No products here.</div>}
         </div>
       </div>
 
+      {sizePick && <SizeModal g={sizePick} cart={cart} onClose={() => setSizePick(null)} onPick={m => { add(m); setSizePick(null); }} />}
       <div className="ordercol">
         <div className="oh">🛒 Current Order</div>
         <div className="ob">
