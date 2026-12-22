@@ -578,11 +578,10 @@ function SizeModal({ g, cart, onClose, onPick }) {
       <h2>{g.name}</h2>
       {g.members.map(m => {
         const inCart = cart.filter(l => l.brand === m.brand && l.id === m.id).reduce((a, l) => a + l.qty, 0);
-        const out = m.trackStock && m.stock <= 0 && !m.variablePrice;
         return (
           <button key={m.id} className="btn ghost" onClick={() => onPick(m)}
-            style={{ display: "flex", width: "100%", gap: 16, justifyContent: "space-between", alignItems: "center", padding: "14px 16px", fontSize: 16, fontWeight: 700, opacity: out ? .55 : 1, borderColor: inCart ? BRANDS[m.brand].color : undefined }}>
-            <span>{sizeName(m, g.name)}{out ? " (out)" : ""}</span>
+            style={{ display: "flex", width: "100%", gap: 16, justifyContent: "space-between", alignItems: "center", padding: "14px 16px", fontSize: 16, fontWeight: 700, borderColor: inCart ? BRANDS[m.brand].color : undefined }}>
+            <span>{sizeName(m, g.name)}</span>
             <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {inCart > 0 && <span style={{ fontSize: 11, color: BRANDS[m.brand].color }}>IN CART: {inCart}</span>}
               <span>{money(m.price)}</span>
@@ -597,11 +596,10 @@ function SizeModal({ g, cart, onClose, onPick }) {
 
 function ProductCard({ p, onAdd }) {
   const ms = p.isGroup ? p.members : [p];
-  const out = ms.every(m => m.trackStock && m.stock <= 0 && !m.variablePrice);
   const low = !p.isGroup && p.trackStock && !p.variablePrice && p.stock > 0 && p.stock <= 3;
   const b = BRANDS[p.brand];
   return (
-    <button className={"card" + (out ? " out" : "")} style={{ "--bc": b.color }} onClick={() => onAdd(p)} title={b.name}>
+    <button className="card" style={{ "--bc": b.color }} onClick={() => onAdd(p)} title={b.name}>
       <div className="em">{p.emoji || CAT_EMOJI[p.category.toLowerCase()] || "🛍️"}</div>
       <div className="nm">{p.name}</div>
       <div className="pr">{p.isGroup ? (p.price === p.hi ? money(p.price) : `${money(p.price)} – ${money(p.hi)}`) : p.variablePrice ? "Set price" : money(p.price)}{!p.isGroup && p.onSale && " 🏷️"}</div>
@@ -610,7 +608,6 @@ function ProductCard({ p, onAdd }) {
         {p.isGroup && <span className="tx">{p.members.length} SIZES</span>}
         {!p.isGroup && p.taxable && <span className="tx">TAX INCL</span>}
         {low && <span className="lw">LOW: {p.stock}</span>}
-        {out && <span className="lw">OUT</span>}
       </div>
     </button>
   );
