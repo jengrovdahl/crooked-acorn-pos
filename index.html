@@ -139,7 +139,7 @@
 <div id="root"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-<script src="booth-goals.js?v=4"></script>
+<script src="booth-goals.js?v=5"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
 <script type="text/babel" data-presets="react">
 /* ================================================================
@@ -476,104 +476,7 @@ const GOALS_KEY = "hhc_ca_goals";
 const JEN_COUNTS_KEY = "hhc_ca_goal_counts";
 // Booth Goals now lives in booth-goals.js, shared word for word with Hen House and Timber & Twine.
 
-const YARN_KEY = "hhc_ca_yarn";
-const blankYarn = () => ({ id: "y-" + Date.now() + "-" + rid(), bought: localDate(), yarn: "", color: "", qty: 1, each: "", store: "", given: "", paid: "", paidFor: "", notes: "" });
-
-function YarnTab({ toast }) {
-  const [list, setList] = useState(() => LS.get("yarn", []));
-  const [ok, setOk] = useState(false);
-  const [ed, setEd] = useState(null);
-  const [show, setShow] = useState("all");
-  const load = useCallback(async () => {
-    try { const d = await hhKvGet(YARN_KEY); const v = Array.isArray(d) ? d : []; setList(v); LS.set("yarn", v); setOk(true); }
-    catch (e) { toast("Couldn't load the yarn list. Showing the last copy on this device."); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  async function save(fn) {
-    let cur; try { cur = await hhKvGet(YARN_KEY); } catch (e) { toast("No connection. Try again when you have signal."); return; }
-    const next = fn(Array.isArray(cur) ? cur : []);
-    try { await hhKvPut(YARN_KEY, next); setList(next); LS.set("yarn", next); setOk(true); toast("Saved"); } catch (e) { toast("Couldn't save. Try again."); }
-  }
-  const tot = r => r2((+r.qty || 0) * (+r.each || 0));
-  const given = list.filter(r => r.given), notGiven = list.filter(r => !r.given && !r.paid);
-  const owed = list.filter(r => r.given && !r.paid), paid = list.filter(r => r.paid);
-  const markPaid = r => save(a => a.map(x => (x.id === r.id ? { ...x, paid: localDate() } : x)));
-  const sum = a => r2(a.reduce((s, r) => s + tot(r), 0)), sk = a => a.reduce((s, r) => s + (+r.qty || 0), 0);
-  const rows = [...(show === "owed" ? owed : show === "paid" ? paid : show === "kept" ? notGiven : list)].sort((a, b) => (b.bought || "").localeCompare(a.bought || ""));
-  const fld = (k, label, props = {}) => (
-    <div style={{ flex: props.flex || 1, minWidth: props.min || 120 }}><label>{label}</label>
-      <input {...props.inp} value={ed[k] ?? ""} onChange={e => setEd({ ...ed, [k]: e.target.value })} /></div>);
-  const formEl = ed && (
-        <div className="panel stack" style={{ border: "2px solid var(--walnut,#5a3e2b)", margin: "8px 0" }}>
-          <b>{list.some(r => r.id === ed.id) ? "Edit yarn" : "Add yarn"}</b>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {fld("yarn", "Yarn", { flex: 2, min: 180, inp: { placeholder: "e.g. Bernat Blanket" } })}
-            {fld("color", "Color", { inp: { placeholder: "e.g. Vintage White" } })}
-            {fld("store", "Bought at", { inp: { placeholder: "e.g. Michaels" } })}
-          </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {fld("qty", "Skeins", { min: 90, inp: { type: "number", min: 0, step: 1 } })}
-            {fld("each", "Cost per skein ($)", { min: 120, inp: { type: "number", min: 0, step: 0.01 } })}
-            {fld("bought", "Date bought", { min: 150, inp: { type: "date" } })}
-            {fld("given", "Date given to Alison", { min: 150, inp: { type: "date" } })}
-          </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {fld("paid", "Date Jen was paid back", { min: 150, inp: { type: "date" } })}
-            {fld("paidFor", "Paid in which settle-up", { flex: 2, min: 180, inp: { placeholder: "e.g. MCFF 2027 settle-up" } })}
-          </div>
-          {fld("notes", "Notes", { inp: { placeholder: "Optional, e.g. for the leggy frogs" } })}
-          <div className="muted">Total: <b>{money(tot(ed))}</b>. Leave "Date given" blank if Alison doesn't have it yet, and "Date paid back" blank until it's settled.</div>
-          <div className="row" style={{ display: "flex", gap: 8 }}>
-            <button className="btn ghost" onClick={() => setEd(null)}>Cancel</button>
-            {list.some(r => r.id === ed.id) && <button className="btn ghost" style={{ color: "var(--red)" }} onClick={() => { if (window.confirm("Delete this yarn entry?")) { const id = ed.id; setEd(null); save(a => a.filter(r => r.id !== id)); } }}>Delete</button>}
-            <button className="btn hh" disabled={!ed.yarn.trim() || !(+ed.qty > 0)} onClick={() => {
-              const e = { ...ed, yarn: ed.yarn.trim(), color: ed.color.trim(), store: ed.store.trim(), notes: ed.notes.trim(), paid: ed.paid || "", paidFor: (ed.paidFor || "").trim(), qty: +ed.qty || 0, each: +ed.each || 0 };
-              setEd(null); save(a => (a.some(r => r.id === e.id) ? a.map(r => (r.id === e.id ? e : r)) : [...a, e]));
-            }}>Save</button>
-          </div>
-        </div>
-      );
-  return (
-    <div style={{ padding: 16, overflow: "auto", flex: 1 }} className="stack">
-      <div className="panel">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0, fontFamily: "'Libre Baskerville',serif", fontSize: 19 }}>🧶 Yarn Consignment</h2>
-          <span style={{ flex: 1 }} />
-          <button className="sbtn" style={{ background: "var(--walnut,#5a3e2b)", color: "#fff", borderColor: "var(--walnut,#5a3e2b)", fontWeight: 700 }} onClick={() => setEd(blankYarn())}>+ Add yarn</button>
-          <button className="sbtn" onClick={load}>↻ Refresh</button>
-        </div>
-        <div className="muted" style={{ margin: "6px 0 12px" }}>Yarn Jen bought and handed to Alison. The same list shows in Hen House POS.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10 }}>
-          {[["All yarn", list], ["Owed to Jen", owed], ["Paid back", paid], ["Not given yet", notGiven]].map(([l, a]) => (
-            <div key={l} style={{ background: "var(--cream,#f6f1e6)", borderRadius: 10, padding: "10px 12px" }}>
-              <div className="muted" style={{ fontSize: 12 }}>{l}</div>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>{money(sum(a))}</div>
-              <div className="muted" style={{ fontSize: 12 }}>{sk(a)} skeins · {a.length} entries</div>
-            </div>))}
-        </div>
-      </div>
-
-      {ed && !list.some(r => r.id === ed.id) && formEl}
-
-      <div className="panel">
-        <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
-          {[["all", "All"], ["owed", "Owed to Jen"], ["paid", "Paid back"], ["kept", "Not given yet"]].map(([k, l]) => <button key={k} className={"sbtn" + (show === k ? " on" : "")} onClick={() => setShow(k)}>{l}</button>)}
-        </div>
-        {!rows.length && <div className="muted">{ok ? "No yarn here yet. Tap + Add yarn." : "Loading…"}</div>}
-        {rows.map(r => ed && ed.id === r.id ? <div key={r.id}>{formEl}</div> : (
-          <div key={r.id} onClick={() => setEd({ ...r, qty: String(r.qty), each: String(r.each || "") })}
-            style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 4px", borderTop: "1px solid var(--line,#eee)", cursor: "pointer", flexWrap: "wrap" }}>
-            <div style={{ flex: 2, minWidth: 180 }}><b>{r.yarn}</b>{r.color && <span className="muted"> · {r.color}</span>}
-              <div className="muted" style={{ fontSize: 12 }}>{r.qty} skein{r.qty == 1 ? "" : "s"} × {money(+r.each || 0)}{r.store && ` · ${r.store}`} · bought {r.bought || "?"}{r.notes && ` · ${r.notes}`}</div></div>
-            <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 10, background: r.paid ? "#e7efe2" : r.given ? "#f6e4d6" : "#f3ece0" }}>{r.paid ? `Paid ${r.paid}${r.paidFor ? " · " + r.paidFor : ""}` : r.given ? `Owed · given ${r.given}` : "Not given yet"}</span>
-            <b style={{ minWidth: 70, textAlign: "right" }}>{money(tot(r))}</b>
-            {!r.paid && <button className="sbtn" onClick={ev => { ev.stopPropagation(); markPaid(r); }}>✓ Mark paid</button>}
-            <button className="sbtn" onClick={ev => { ev.stopPropagation(); setEd({ ...r, qty: String(r.qty), each: String(r.each || "") }); }}>✎ Edit</button>
-          </div>))}
-      </div>
-    </div>
-  );
-}
+// Yarn Consignment now lives in booth-goals.js (BoothYarn), shared with Hen House and Timber & Twine.
 
 function sizeName(m, grp) {
   if (m.sizeLabel) return m.sizeLabel;
@@ -1038,7 +941,7 @@ function App() {
       <SyncBanner status={status} reload={reload} />
       {tab === "pos" && <Register catalog={catalog} settings={settings} toast={toast} />}
       {tab === "goals" && React.createElement(window.BoothGoals, { app: "ca" })}
-      {tab === "yarn" && <YarnTab toast={toast} />}
+      {tab === "yarn" && React.createElement(window.BoothYarn, { app: "ca" })}
       {tab === "sales" && <SalesTab settings={settings} toast={toast} />}
       {tab === "setup" && <SetupTab catalog={catalog} settings={settings} setSettings={setSettings} reload={reload} />}
       </div>
