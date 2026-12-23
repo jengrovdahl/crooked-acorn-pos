@@ -476,6 +476,9 @@ const GOALS_KEY = "hhc_ca_goals";
 const JEN_COUNTS_KEY = "hhc_ca_goal_counts";
 // Booth Goals now lives in booth-goals.js, shared word for word with Hen House and Timber & Twine.
 
+const YARN_KEY = "hhc_ca_yarn";
+const blankYarn = () => ({ id: "y-" + Date.now() + "-" + rid(), bought: localDate(), yarn: "", color: "", qty: 1, each: "", store: "", given: "", notes: "" });
+
 function YarnTab({ toast }) {
   const [list, setList] = useState(() => LS.get("yarn", []));
   const [ok, setOk] = useState(false);
