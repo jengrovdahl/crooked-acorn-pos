@@ -400,7 +400,7 @@ function useCatalog() {
       next.hhProducts = prods.filter(p => p.active !== false).map(p => ({
         brand: "hh", id: p.id, name: p.name, category: p.cat || "Other", price: hhEffPrice(p), basePrice: +p.price,
         onSale: hhEffPrice(p) < +p.price, taxable: !!p.taxable, stock: +p.stock || 0, trackStock: true, emoji: p.emoji,
-        grp: (p.grp || "").trim() || null, sizeLabel: p.sizeLabel || null,
+        grp: (p.grp || "").trim() || null, sizeLabel: p.sizeLabel || null, sizeOrder: p.sizeOrder ?? null,
       }));
       next.hhEvents = (settings && settings.events) || [];
       st.hh = "live";
@@ -661,7 +661,9 @@ function Register({ catalog, settings, toast }) {
       if (gi[k] === undefined) { gi[k] = tiles.length; tiles.push({ isGroup: true, brand: p.brand, id: "grp:" + p.grp, name: p.grp, category: p.category, emoji: p.emoji, members: [] }); }
       tiles[gi[k]].members.push(p);
     });
-    tiles.forEach(t => { if (t.isGroup) { t.members.sort((a, b) => a.price - b.price); t.price = t.members[0].price; t.hi = t.members[t.members.length - 1].price; } });
+    // Sizes follow the order set by dragging in Hen House (sizeOrder), otherwise cheapest first.
+    const sizeSort = (a, b) => (a.sizeOrder != null || b.sizeOrder != null ? ((a.sizeOrder ?? 999) - (b.sizeOrder ?? 999)) || a.price - b.price : a.price - b.price);
+    tiles.forEach(t => { if (t.isGroup) { t.members.sort(sizeSort); const ps = t.members.map(m => m.price); t.price = Math.min(...ps); t.hi = Math.max(...ps); } });
     const by = { az: (a, b) => a.name.localeCompare(b.name), za: (a, b) => b.name.localeCompare(a.name),
                  pu: (a, b) => a.price - b.price || a.name.localeCompare(b.name), pd: (a, b) => (b.hi || b.price) - (a.hi || a.price) || a.name.localeCompare(b.name) };
     return tiles.sort(by[sort]);
