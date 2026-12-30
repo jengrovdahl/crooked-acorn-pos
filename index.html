@@ -226,7 +226,6 @@ const hhKvPut = (key, data) => getJSON(`${HH_API}/kv?key=${encodeURIComponent(ke
   method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }),
 });
 // ---------- barcodes ----------
-const TT_CODES_KEY = "hhc_ca_tt_barcodes";
 const normCode = c => String(c || "").trim().toLowerCase();
 function beep(ok) {
   try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const c = window.__caAC || (window.__caAC = new A());
@@ -443,13 +442,8 @@ function useCatalog() {
       ]);
       next.ttProducts = (p.products || []).map(x => ({
         brand: "tt", id: x.id, name: x.name, category: x.category || "Other", price: x.price, stock: x.stock,
-        trackStock: x.trackStock, variablePrice: x.variablePrice,
+        trackStock: x.trackStock, variablePrice: x.variablePrice, barcode: x.barcode ? String(x.barcode).trim() : null,
       }));
-      // Timber & Twine has no barcode field, so codes for Alison's items live in a small map: { code: productId }.
-      const ttCodes = await hhKvGet(TT_CODES_KEY).catch(() => null) || prev.ttCodes || {};
-      next.ttCodes = ttCodes;
-      const byId = {}; Object.keys(ttCodes).forEach(c => { byId[ttCodes[c]] = c; });
-      next.ttProducts.forEach(x => { x.barcode = byId[x.id] || null; });
       next.ttEvents = ev.events || []; next.ttCreators = cr.creators || [];
       next.ttPayTypes = pt.paymentTypes && pt.paymentTypes.length ? pt.paymentTypes : DEFAULT_PAY;
       st.tt = "live";
@@ -544,7 +538,7 @@ function SizeModal({ g, cart, onClose, onPick }) {
 }
 
 // Unknown barcode: link it to a product so it works next time.
-// Hen House items: saved on the product in Hen House. Timber & Twine items: saved in this app's code list.
+// Each brand's code is saved on the product in that brand's own POS.
 function LinkCodeModal({ code, products, onClose, onLinked }) {
   const [pick, setPick] = useState("");
   const [q, setQ] = useState("");
@@ -566,10 +560,7 @@ function LinkCodeModal({ code, products, onClose, onLinked }) {
       } else {
         const hhHas = products.find(x => x.brand === "hh" && x.barcode && normCode(x.barcode) === c);
         if (hhHas) throw new Error("That barcode is already on " + hhHas.name + " (Hen House).");
-        const map = (await hhKvGet(TT_CODES_KEY).catch(() => null)) || {};
-        Object.keys(map).forEach(k => { if (String(map[k]) === id || normCode(k) === c) delete map[k]; });
-        map[code] = isNaN(+id) ? id : +id;
-        await hhKvPut(TT_CODES_KEY, map);
+        await postJSON(`${TT_API}/barcodes`, { codes: [{ id, barcode: code }] });
       }
       onLinked(p);
     } catch (e) { setErr(e.message || "Couldn't save. Check the connection and try again."); setBusy(false); }
@@ -761,7 +752,7 @@ function Register({ catalog, settings, toast, reload }) {
       return [...prev, { ...p, key: `${p.brand}-${p.id}-${Date.now()}`, price: p.variablePrice ? 0 : p.price, qty: 1 }];
     });
   }, []);
-  // Barcode scanning: Hen House items use the barcode set in Hen House; Alison's items use codes linked here.
+  // Barcode scanning: barcodes come from each POS (Hen House and Timber & Twine).
   const [scanMsg, setScanMsg] = useState(null);
   const [linkCode, setLinkCode] = useState(null);
   useScanner(code => {
