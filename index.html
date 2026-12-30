@@ -409,7 +409,26 @@ const DEFAULT_SETTINGS = {
   hhOwner: "Jen", ttOwner: "Alison",
   collectDefaults: { cash: "Jen", card: "Jen", venmo: "Jen" },
   ledgerApi: DEFAULT_LEDGER_API,
+  // Processing fee per payment type: percent of the charge + fixed cents. Square in person = 2.6% + 15¢.
+  fees: { card: { pct: 2.6, fixed: 0.15 } },
 };
+
+/* Card fees: one charge for the whole cart, so one fee. Each brand pays its share of the fee,
+   in proportion to its share of what the customer paid. The person whose account took the
+   payment paid the whole fee, so the other brand's share comes off what they're owed. */
+function feeRate(settings, method) {
+  const f = (settings.fees || {})[String(method).toLowerCase()];
+  return f && (+f.pct || +f.fixed) ? { pct: +f.pct || 0, fixed: +f.fixed || 0 } : null;
+}
+function splitFee(totals, rate) {
+  if (!rate || !(totals.customerTotal > 0)) return null;
+  const total = r2(totals.customerTotal * rate.pct / 100 + rate.fixed);
+  const hhT = totals.hh ? totals.hh.total : 0;
+  const hh = totals.tt ? r2(total * hhT / totals.customerTotal) : (totals.hh ? total : 0);
+  return { total, hh, tt: totals.tt ? r2(total - hh) : 0, pct: rate.pct, fixed: rate.fixed };
+}
+// Saved sales carry their fee; older sales use today's rates.
+const saleFee = (s, settings) => s.fee !== undefined ? s.fee : splitFee({ customerTotal: s.customerTotal, hh: s.hh, tt: s.tt }, feeRate(settings, s.paymentMethod));
 
 /* ================================================================
    DATA LOAD — each brand's catalog straight from its own backend,
@@ -665,6 +684,7 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
   const payType = payTypes.find(p => p.name === method) || { name: method, taxInclusive: true };
   const t = brandTotals(cart, settings.location, payType);
   const change = Math.max(0, (parseFloat(cash) || 0) - t.customerTotal);
+  const fee = splitFee(t, feeRate(settings, method));
   return (
     <div className="modal-bg" onClick={onClose}><div className="modal stack" onClick={e => e.stopPropagation()}>
       <h2>Checkout</h2>
@@ -690,6 +710,10 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
         ))}
       </div>
       <div className="tot grand"><span>Customer pays</span><span>{money(t.customerTotal)}</span></div>
+      {fee && <div className="muted" style={{ fontWeight: 600 }}>
+        {method} fee {money(fee.total)} ({fee.pct}%{fee.fixed ? ` + ${money(fee.fixed)}` : ""})
+        {t.hh && t.tt ? ` · split ${BRANDS.hh.short} ${money(fee.hh)} / ${BRANDS.tt.short} ${money(fee.tt)} by share of the sale` : ` · all ${t.hh ? BRANDS.hh.short : BRANDS.tt.short}`}
+      </div>}
       {t.tt && !t.tt.inclusive && <div className="muted">Timber &amp; Twine adds tax on top for {method} (set in her app); Hen House prices include tax.</div>}
       {method === "cash" && (
         <div className="row">
@@ -699,7 +723,7 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
       )}
       <div className="row">
         <button className="btn ghost" onClick={onClose}>Back</button>
-        <button className="btn" onClick={() => onComplete({ method, payType, who, totals: t })}>Complete sale</button>
+        <button className="btn" onClick={() => onComplete({ method, payType, who, totals: t, fee })}>Complete sale</button>
       </div>
     </div></div>
   );
@@ -768,7 +792,7 @@ function Register({ catalog, settings, toast, reload }) {
   const preview = brandTotals(cart, settings.location, payTypes[0]);
   const badPrice = cart.some(l => l.variablePrice && !(l.price > 0));
 
-  function complete({ method, who, totals }) {
+  function complete({ method, who, totals, fee }) {
     const now = new Date();
     const hhEv = (catalog.hhEvents || []).find(e => e.id === settings.hhEventId);
     const sale = {
@@ -777,6 +801,7 @@ function Register({ catalog, settings, toast, reload }) {
       time: now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
       booth: settings.booth, location: settings.location, paymentMethod: method, collectedBy: who,
       customerTotal: totals.customerTotal,
+      fee: fee || null,
       hh: totals.hh && { ...totals.hh, eventId: hhEv ? hhEv.id : null, eventName: hhEv ? hhEv.name : null, eventLocation: hhEv ? hhEv.location || null : null },
       tt: totals.tt && { ...totals.tt, eventId: settings.ttEventId, creatorId: settings.ttCreatorId },
       hhSynced: false, ttSynced: false, steps: {},
@@ -851,13 +876,16 @@ function SalesTab({ settings, toast }) {
     hhTax: a.hhTax + (s.hh ? s.hh.tax : 0), ttTax: a.ttTax + (s.tt ? s.tt.tax : 0), n: a.n + 1,
   }), { hh: 0, tt: 0, hhTax: 0, ttTax: 0, n: 0 });
 
-  // Settlement: whoever collected the money holds the other brand's share.
-  let hhOwesTt = 0;
+  // Settlement: whoever collected the money holds the other brand's share,
+  // less that brand's part of the card fee (the collector's account paid the whole fee).
+  let hhOwesTt = 0; const fees = { hh: 0, tt: 0 };
   sales.forEach(s => {
-    if (s.collectedBy === settings.hhOwner && s.tt) hhOwesTt += s.tt.total;
-    if (s.collectedBy === settings.ttOwner && s.hh) hhOwesTt -= s.hh.total;
+    const f = saleFee(s, settings) || { hh: 0, tt: 0 };
+    fees.hh += f.hh; fees.tt += f.tt;
+    if (s.collectedBy === settings.hhOwner && s.tt) hhOwesTt += s.tt.total - f.tt;
+    if (s.collectedBy === settings.ttOwner && s.hh) hhOwesTt -= s.hh.total - f.hh;
   });
-  hhOwesTt = r2(hhOwesTt);
+  hhOwesTt = r2(hhOwesTt); fees.hh = r2(fees.hh); fees.tt = r2(fees.tt);
 
   async function verify() {
     setVerifying(true);
@@ -883,10 +911,11 @@ function SalesTab({ settings, toast }) {
   }
 
   function exportCsv() {
-    const rows = [["Joint sale ID", "Date", "Time", "Payment", "Collected by", "Brand", "Item", "Qty", "Unit price", "Line total", "Brand tax", "Brand total", "Customer total"]];
-    sales.forEach(s => ["hh", "tt"].forEach(b => s[b] && s[b].lines.forEach(l => rows.push([
-      s.id, s.date, s.time, s.paymentMethod, s.collectedBy, BRANDS[b].name, l.name, l.qty, l.price, r2(l.price * l.qty), s[b].tax, s[b].total, s.customerTotal,
-    ]))));
+    const rows = [["Joint sale ID", "Date", "Time", "Payment", "Collected by", "Brand", "Item", "Qty", "Unit price", "Line total", "Brand tax", "Brand total", "Brand card fee", "Brand net", "Customer total", "Sale card fee"]];
+    sales.forEach(s => { const fe = saleFee(s, settings) || { total: 0, hh: 0, tt: 0 };
+      ["hh", "tt"].forEach(b => s[b] && s[b].lines.forEach(l => rows.push([
+      s.id, s.date, s.time, s.paymentMethod, s.collectedBy, BRANDS[b].name, l.name, l.qty, l.price, r2(l.price * l.qty), s[b].tax, s[b].total, fe[b], r2(s[b].total - fe[b]), s.customerTotal, fe.total,
+    ]))); });
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -912,7 +941,7 @@ function SalesTab({ settings, toast }) {
           {hhOwesTt === 0 ? "Settle up: you're even." :
             hhOwesTt > 0 ? `Settle up: ${settings.hhOwner} owes ${settings.ttOwner} ${money(hhOwesTt)}` :
             `Settle up: ${settings.ttOwner} owes ${settings.hhOwner} ${money(-hhOwesTt)}`}
-          <div className="muted" style={{ fontWeight: 600, marginTop: 4 }}>Based on who collected each payment. Card fees aren't included.</div>
+          <div className="muted" style={{ fontWeight: 600, marginTop: 4 }}>Based on who collected each payment, after card fees. Fees: {BRANDS.hh.short} {money(fees.hh)} · {BRANDS.tt.short} {money(fees.tt)}, split by each brand's share of the sale.</div>
         </div>
       </div>
       <div className="panel" style={{ overflowX: "auto" }}>
@@ -925,7 +954,8 @@ function SalesTab({ settings, toast }) {
                 <td>{["hh", "tt"].map(b => s[b] && s[b].lines.map(l => (
                   <span key={l.key} className="pill" style={{ background: BRANDS[b].color }}>{l.qty}× {l.name}</span>
                 )))}</td>
-                <td style={{ textTransform: "capitalize" }}>{s.paymentMethod}<div className="muted">{s.collectedBy}</div></td>
+                <td style={{ textTransform: "capitalize" }}>{s.paymentMethod}<div className="muted">{s.collectedBy}</div>
+                  {(() => { const fe = saleFee(s, settings); return fe && fe.total ? <div className="muted" style={{ textTransform: "none" }}>fee {money(fe.total)}{s.hh && s.tt ? ` (${BRANDS.hh.short} ${money(fe.hh)} / ${BRANDS.tt.short} ${money(fe.tt)})` : ""}</div> : null; })()}</td>
                 <td><b>{money(s.customerTotal)}</b></td>
                 <td style={{ fontSize: 12.5 }}>
                   {s.hh && <div className={s.hhSynced ? "ok" : "wait"}>{s.hhSynced ? "✓" : "…"} Hen House</div>}
@@ -981,6 +1011,18 @@ function SetupTab({ catalog, settings, setSettings, reload }) {
             {(catalog.ttCreators || [{ id: "creator-alison", name: "Alison" }]).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
+      </div>
+      <div className="panel stack">
+        <h2>Card fees</h2>
+        {payTypes.map(p => { const f = (s.fees || {})[p.name] || { pct: 0, fixed: 0 };
+          const setF = (k, v) => set("fees", { ...(s.fees || {}), [p.name]: { ...f, [k]: v === "" ? 0 : +v } });
+          return (
+            <div key={p.name} className="row" style={{ gridTemplateColumns: "1fr 1fr 1fr", alignItems: "end" }}>
+              <div style={{ textTransform: "capitalize", fontWeight: 700, paddingBottom: 10 }}>{p.name}</div>
+              <div><label>Percent</label><input type="number" step="0.01" min="0" value={f.pct || ""} placeholder="0" onChange={e => setF("pct", e.target.value)} /></div>
+              <div><label>Plus per sale ($)</label><input type="number" step="0.01" min="0" value={f.fixed || ""} placeholder="0" onChange={e => setF("fixed", e.target.value)} /></div>
+            </div>); })}
+        <div className="muted">One charge has one fee. When a cart has both brands, each pays its share of the fee in proportion to its share of the sale, and settle-up takes it out of what's owed. Square in person is 2.6% + $0.15.</div>
       </div>
       <div className="panel stack">
         <h2>Who collects payments</h2>
