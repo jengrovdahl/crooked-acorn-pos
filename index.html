@@ -225,6 +225,36 @@ const hhKvGet = async key => (await getJSON(`${HH_API}/kv?key=${encodeURICompone
 const hhKvPut = (key, data) => getJSON(`${HH_API}/kv?key=${encodeURIComponent(key)}`, {
   method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }),
 });
+// ---------- barcodes ----------
+const TT_CODES_KEY = "hhc_ca_tt_barcodes";
+const normCode = c => String(c || "").trim().toLowerCase();
+function beep(ok) {
+  try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const c = window.__caAC || (window.__caAC = new A());
+    const o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = ok ? 1200 : 300; g.gain.value = .08;
+    o.start(); o.stop(c.currentTime + (ok ? .08 : .25)); } catch (e) {}
+}
+// Barcode scanners type the code fast and press Enter. Ignore normal typing, text boxes and open pop-ups.
+function useScanner(onCode) {
+  const ref = useRef(onCode); ref.current = onCode;
+  useEffect(() => {
+    let buf = "", last = 0, fast = true, timer = null;
+    const reset = () => { buf = ""; fast = true; clearTimeout(timer); };
+    const onKey = e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement; if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (document.querySelector(".modal-bg")) return;
+      const now = Date.now();
+      if (e.key === "Enter" || e.key === "Tab") { if (buf.length >= 4 && fast) { e.preventDefault(); const c = buf; reset(); ref.current(c); } else reset(); return; }
+      if (e.key.length !== 1) return;
+      if (buf && now - last > 80) reset();
+      if (buf && now - last > 45) fast = false;
+      buf += e.key; last = now;
+      clearTimeout(timer); timer = setTimeout(() => { if (buf.length >= 6 && fast) { const c = buf; reset(); ref.current(c); } else reset(); }, 180);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); clearTimeout(timer); };
+  }, []);
+}
 const postJSON = (url, body) => getJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // ---------- totals: each brand taxed by its own app's rules ----------
@@ -401,6 +431,7 @@ function useCatalog() {
         brand: "hh", id: p.id, name: p.name, category: p.cat || "Other", price: hhEffPrice(p), basePrice: +p.price,
         onSale: hhEffPrice(p) < +p.price, taxable: !!p.taxable, stock: +p.stock || 0, trackStock: true, emoji: p.emoji,
         grp: (p.grp || "").trim() || null, sizeLabel: p.sizeLabel || null, sizeOrder: p.sizeOrder ?? null,
+        barcode: p.barcode ? String(p.barcode).trim() : null,
       }));
       next.hhEvents = (settings && settings.events) || [];
       st.hh = "live";
@@ -414,6 +445,11 @@ function useCatalog() {
         brand: "tt", id: x.id, name: x.name, category: x.category || "Other", price: x.price, stock: x.stock,
         trackStock: x.trackStock, variablePrice: x.variablePrice,
       }));
+      // Timber & Twine has no barcode field, so codes for Alison's items live in a small map: { code: productId }.
+      const ttCodes = await hhKvGet(TT_CODES_KEY).catch(() => null) || prev.ttCodes || {};
+      next.ttCodes = ttCodes;
+      const byId = {}; Object.keys(ttCodes).forEach(c => { byId[ttCodes[c]] = c; });
+      next.ttProducts.forEach(x => { x.barcode = byId[x.id] || null; });
       next.ttEvents = ev.events || []; next.ttCreators = cr.creators || [];
       next.ttPayTypes = pt.paymentTypes && pt.paymentTypes.length ? pt.paymentTypes : DEFAULT_PAY;
       st.tt = "live";
@@ -503,6 +539,54 @@ function SizeModal({ g, cart, onClose, onPick }) {
         );
       })}
       <button className="btn ghost" style={{ width: "100%" }} onClick={onClose}>Cancel</button>
+    </div></div>
+  );
+}
+
+// Unknown barcode: link it to a product so it works next time.
+// Hen House items: saved on the product in Hen House. Timber & Twine items: saved in this app's code list.
+function LinkCodeModal({ code, products, onClose, onLinked }) {
+  const [pick, setPick] = useState("");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const label = p => (p.brand === "hh" ? "Hen House · " : "Timber & Twine · ") + p.name + (p.sizeLabel && !p.name.includes(p.sizeLabel) ? " (" + p.sizeLabel + ")" : "") + (p.barcode ? " — replaces " + p.barcode : "");
+  const list = products.filter(p => !p.isCustom && (!q || p.name.toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name));
+  async function save() {
+    const [brand, id] = pick.split("|"); const p = products.find(x => x.brand === brand && String(x.id) === id); if (!p) return;
+    setBusy(true); setErr("");
+    try {
+      const c = normCode(code);
+      if (brand === "hh") {
+        const cur = await hhKvGet("hhc_prods"); if (!Array.isArray(cur)) throw new Error("Couldn't load Hen House products");
+        const dupe = cur.find(x => String(x.id) !== id && x.barcode && normCode(x.barcode) === c);
+        if (dupe) throw new Error("That barcode is already on " + dupe.name + " in Hen House.");
+        await hhKvPut("hhc_prods", cur.map(x => (String(x.id) === id ? { ...x, barcode: code } : x)));
+      } else {
+        const hhHas = products.find(x => x.brand === "hh" && x.barcode && normCode(x.barcode) === c);
+        if (hhHas) throw new Error("That barcode is already on " + hhHas.name + " (Hen House).");
+        const map = (await hhKvGet(TT_CODES_KEY).catch(() => null)) || {};
+        Object.keys(map).forEach(k => { if (String(map[k]) === id || normCode(k) === c) delete map[k]; });
+        map[code] = isNaN(+id) ? id : +id;
+        await hhKvPut(TT_CODES_KEY, map);
+      }
+      onLinked(p);
+    } catch (e) { setErr(e.message || "Couldn't save. Check the connection and try again."); setBusy(false); }
+  }
+  return (
+    <div className="modal-bg" onClick={onClose}><div className="modal stack" onClick={e => e.stopPropagation()}>
+      <h2>Unknown barcode</h2>
+      <div>No product has barcode <b>{code}</b>. Link it to a product so it works next time:</div>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search products…" autoFocus />
+      <select value={pick} onChange={e => setPick(e.target.value)} size={8} style={{ width: "100%" }}>
+        {list.map(p => <option key={p.brand + p.id} value={p.brand + "|" + p.id}>{label(p)}</option>)}
+      </select>
+      {err && <div style={{ color: "var(--red)", fontWeight: 700 }}>{err}</div>}
+      <div style={{ display: "flex", gap: 10 }}>
+        <button className="btn ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        <button className="btn" style={{ flex: 2 }} disabled={!pick || busy} onClick={save}>{busy ? "Saving…" : "Link & add to order"}</button>
+      </div>
     </div></div>
   );
 }
@@ -630,7 +714,7 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
   );
 }
 
-function Register({ catalog, settings, toast }) {
+function Register({ catalog, settings, toast, reload }) {
   const [cart, setCart] = useState([]);
   const [brandFilter, setBrandFilter] = useState("all");
   const [q, setQ] = useState("");
@@ -677,6 +761,16 @@ function Register({ catalog, settings, toast }) {
       return [...prev, { ...p, key: `${p.brand}-${p.id}-${Date.now()}`, price: p.variablePrice ? 0 : p.price, qty: 1 }];
     });
   }, []);
+  // Barcode scanning: Hen House items use the barcode set in Hen House; Alison's items use codes linked here.
+  const [scanMsg, setScanMsg] = useState(null);
+  const [linkCode, setLinkCode] = useState(null);
+  useScanner(code => {
+    const c = normCode(code);
+    const p = allProducts.find(x => x.barcode && normCode(x.barcode) === c);
+    const flash = (ok, t) => { setScanMsg({ ok, t }); beep(ok); clearTimeout(window.__caScanT); window.__caScanT = setTimeout(() => setScanMsg(null), 2500); };
+    if (p) { add(p); flash(true, "Added " + p.name + (p.sizeLabel && !p.name.includes(p.sizeLabel) ? " (" + p.sizeLabel + ")" : "") + (p.variablePrice ? " · set its price" : "")); }
+    else { flash(false, "Unknown barcode " + code); setLinkCode(String(code).trim()); }
+  });
   const qty = (key, d) => setCart(prev => prev.map(l => (l.key === key ? { ...l, qty: l.qty + d } : l)).filter(l => l.qty > 0));
   const setPrice = (key, v) => setCart(prev => prev.map(l => (l.key === key ? { ...l, price: isNaN(v) ? 0 : Math.max(0, v) } : l)));
 
@@ -726,6 +820,9 @@ function Register({ catalog, settings, toast }) {
         </div>
       </div>
 
+      {scanMsg && <div style={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 70, background: scanMsg.ok ? "var(--green, #3f6b3a)" : "var(--red)", color: "#fff", padding: "10px 18px", borderRadius: 10, fontWeight: 800, fontSize: 15, boxShadow: "0 6px 24px rgba(0,0,0,.25)" }}>{(scanMsg.ok ? "✓ " : "⚠️ ") + scanMsg.t}</div>}
+      {linkCode && <LinkCodeModal code={linkCode} products={allProducts} onClose={() => setLinkCode(null)}
+        onLinked={p => { add({ ...p, barcode: linkCode }); setLinkCode(null); toast("Linked " + linkCode + " to " + p.name); reload && reload(); }} />}
       {sizePick && <SizeModal g={sizePick} cart={cart} onClose={() => setSizePick(null)} onPick={m => { add(m); setSizePick(null); }} />}
       <div className="ordercol">
         <div className="oh">🛒 Current Order</div>
@@ -941,7 +1038,7 @@ function App() {
       <Sidebar tab={tab} setTab={setTab} />
       <div className="mainarea">
       <SyncBanner status={status} reload={reload} />
-      {tab === "pos" && <Register catalog={catalog} settings={settings} toast={toast} />}
+      {tab === "pos" && <Register catalog={catalog} settings={settings} toast={toast} reload={reload} />}
       {tab === "goals" && React.createElement(window.BoothGoals, { app: "ca" })}
       {tab === "yarn" && React.createElement(window.BoothYarn, { app: "ca" })}
       {tab === "sales" && <SalesTab settings={settings} toast={toast} />}
