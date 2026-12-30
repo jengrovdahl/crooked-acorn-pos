@@ -140,6 +140,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="booth-goals.js?v=27"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
 <script type="text/babel" data-presets="react">
 /* ================================================================
@@ -225,6 +226,28 @@ const hhKvGet = async key => (await getJSON(`${HH_API}/kv?key=${encodeURICompone
 const hhKvPut = (key, data) => getJSON(`${HH_API}/kv?key=${encodeURIComponent(key)}`, {
   method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }),
 });
+// ---------- payments: Venmo QR + Square app ----------
+const APP_URL = "https://jengrovdahl.github.io/crooked-acorn-pos/";
+const venmoUrl = (handle, amount, note) => `https://venmo.com/${encodeURIComponent(String(handle).replace(/^@/, "").trim())}?txn=pay&amount=${(+amount || 0).toFixed(2)}&note=${encodeURIComponent(note)}`;
+function QR({ text, size = 220 }) {
+  const html = useMemo(() => { try { const q = window.qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { return ""; } }, [text]);
+  if (!html) return <div className="muted">QR code couldn't load. Check the internet connection.</div>;
+  return <div style={{ width: size, height: size, margin: "0 auto", background: "#fff" }} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+// Hands the amount to the Square Point of Sale app (Jen's Square). Square comes back to this page when done.
+function launchSquare(appId, amount, pending) {
+  const pid = "sq" + Date.now().toString(36);
+  LS.set("sq_pending", { ...pending, pid, at: Date.now() });
+  hhKvPut("hhc_ca_sqpnd", { ...pending, pid, at: Date.now() }).catch(() => {});   // in case Square returns to a different browser
+  const data = { client_id: appId, amount_money: { amount: Math.round(amount * 100), currency_code: "USD" }, callback_url: APP_URL,
+    version: "1.3", notes: "The Crooked Acorn", state: pid, options: { supported_tender_types: ["CREDIT_CARD", "SQUARE_GIFT_CARD"] } };
+  window.location.href = "square-commerce-v1://payment/create?data=" + encodeURIComponent(JSON.stringify(data));
+}
+// What Square sends back in the address: ?data={"status":"ok","transaction_id":...,"state":...} or an error_code.
+function readSquareReturn() {
+  try { const q = new URLSearchParams(window.location.search); const d = q.get("data"); if (!d) return null; return JSON.parse(d); } catch (e) { return null; }
+}
+
 // ---------- barcodes ----------
 const normCode = c => String(c || "").trim().toLowerCase();
 function beep(ok) {
@@ -291,7 +314,7 @@ function ledgerUpdate(id, patch) {
   ledgerSave(l);
   return l.find(s => s.id === id);
 }
-const getSettings = () => { const v = LS.get("settings", {}); return { ...DEFAULT_SETTINGS, ...v, fees: { ...DEFAULT_SETTINGS.fees, ...(v.fees || {}) } }; };
+const getSettings = () => { const v = LS.get("settings", {}); return { ...DEFAULT_SETTINGS, ...v, fees: { ...DEFAULT_SETTINGS.fees, ...(v.fees || {}) }, venmo: { ...DEFAULT_SETTINGS.venmo, ...(v.venmo || {}) } }; };
 
 function hhRecord(sale) {
   const h = sale.hh;
@@ -301,7 +324,7 @@ function hhRecord(sale) {
     subtotal: h.subtotal, taxAmt: h.tax, discount: 0, total: h.total,
     payMethod: hhPayName(sale.paymentMethod),
     notes: `${sale.booth || "The Crooked Acorn"} joint booth (collected by ${sale.collectedBy})`,
-    squareTxId: null,
+    squareTxId: sale.squareTxId || null,
     eventId: h.eventId || null, eventName: h.eventName || null, eventLocation: h.eventLocation || null,
     locIdx: h.locIdx, taxLocation: h.locName,
     jointSaleId: sale.id,
@@ -410,6 +433,8 @@ const DEFAULT_SETTINGS = {
   collectDefaults: { cash: "Jen", card: "Jen", venmo: "Jen" },
   ledgerApi: DEFAULT_LEDGER_API,
   // Processing fee per payment type: percent of the charge + fixed cents. Square in person = 2.6% + 15¢.
+  // Venmo usernames by owner name (shown as a QR code at checkout). Leave out the @.
+  venmo: { Jen: "", Alison: "" },
   // Venmo business profile = 1.9% + 10¢ per payment.
   fees: { card: { pct: 2.6, fixed: 0.15 }, venmo: { pct: 1.9, fixed: 0.10 } },
 };
@@ -453,6 +478,7 @@ function useCatalog() {
         barcode: p.barcode ? String(p.barcode).trim() : null,
       }));
       next.hhEvents = (settings && settings.events) || [];
+      next.squareAppId = (settings && settings.squareAppId) || prev.squareAppId || "";
       st.hh = "live";
     } catch (e) { st.hh = prev.hhProducts ? "cached" : "error"; }
     try {
@@ -677,7 +703,7 @@ function CartGroup({ brand, lines, totals, onQty, onPrice }) {
   );
 }
 
-function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
+function CheckoutModal({ cart, settings, payTypes, onClose, onComplete, onSquare, squareAppId }) {
   const [method, setMethod] = useState(payTypes[0] ? payTypes[0].name : "cash");
   const [who, setWho] = useState(settings.collectDefaults[method] || settings.hhOwner);
   const [cash, setCash] = useState("");
@@ -716,6 +742,21 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
         {t.hh && t.tt ? ` · split ${BRANDS.hh.short} ${money(fee.hh)} / ${BRANDS.tt.short} ${money(fee.tt)} by share of the sale` : ` · all ${t.hh ? BRANDS.hh.short : BRANDS.tt.short}`}
       </div>}
       {t.tt && !t.tt.inclusive && <div className="muted">Timber &amp; Twine adds tax on top for {method} (set in her app); Hen House prices include tax.</div>}
+      {String(method).toLowerCase() === "venmo" && (() => {
+        const h = (settings.venmo || {})[who];
+        return h ? (
+          <div className="stack" style={{ alignItems: "center", textAlign: "center" }}>
+            <QR text={venmoUrl(h, t.customerTotal, settings.booth || "The Crooked Acorn")} />
+            <div style={{ fontWeight: 800 }}>Scan to pay @{String(h).replace(/^@/, "")} · {money(t.customerTotal)}</div>
+            <div className="muted">Opens Venmo with the amount filled in. Tap Complete sale once it shows up in your Venmo.</div>
+          </div>
+        ) : <div className="muted" style={{ color: "var(--red)" }}>Add {who}'s Venmo username in Setup to show a QR code here.</div>;
+      })()}
+      {String(method).toLowerCase() === "card" && (
+        squareAppId && who === settings.hhOwner
+          ? <button className="btn" style={{ background: "#1a1a1a", fontSize: 17 }} onClick={() => onSquare({ method, payType, who, totals: t, fee })}>⬛ Charge {money(t.customerTotal)} on Square</button>
+          : <div className="muted">{squareAppId ? `The Square button uses ${settings.hhOwner}'s Square. Ring it up on ${who}'s card reader, then tap Complete sale.` : "Square isn't connected in Hen House yet."}</div>
+      )}
       {method === "cash" && (
         <div className="row">
           <div><label>Cash received</label><input type="number" value={cash} onChange={e => setCash(e.target.value)} /></div>
@@ -724,7 +765,7 @@ function CheckoutModal({ cart, settings, payTypes, onClose, onComplete }) {
       )}
       <div className="row">
         <button className="btn ghost" onClick={onClose}>Back</button>
-        <button className="btn" onClick={() => onComplete({ method, payType, who, totals: t, fee })}>Complete sale</button>
+        <button className={"btn" + (String(method).toLowerCase() === "card" && squareAppId && who === settings.hhOwner ? " ghost" : "")} onClick={() => onComplete({ method, payType, who, totals: t, fee })}>{String(method).toLowerCase() === "card" && squareAppId && who === settings.hhOwner ? "Already charged · record sale" : "Complete sale"}</button>
       </div>
     </div></div>
   );
@@ -793,7 +834,25 @@ function Register({ catalog, settings, toast, reload }) {
   const preview = brandTotals(cart, settings.location, payTypes[0]);
   const badPrice = cart.some(l => l.variablePrice && !(l.price > 0));
 
-  function complete({ method, who, totals, fee }) {
+  // Coming back from Square: record the sale if it went through, otherwise put the order back.
+  useEffect(() => {
+    const r = readSquareReturn(); if (!r) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      let pend = LS.get("sq_pending", null);
+      if (!pend || (r.state && pend.pid !== r.state)) { const k = await hhKvGet("hhc_ca_sqpnd").catch(() => null); if (k && (!r.state || k.pid === r.state)) pend = k; }
+      LS.set("sq_pending", null); hhKvPut("hhc_ca_sqpnd", null).catch(() => {});
+      if (!pend) { toast("Square finished, but this order wasn't found on this device. Check Square and add the sale if needed."); return; }
+      if (r.status === "ok" || r.transaction_id || r.client_transaction_id) {
+        complete({ method: pend.method, who: pend.who, totals: pend.totals, fee: pend.fee, squareTxId: r.transaction_id || r.client_transaction_id });
+      } else {
+        setCart(pend.cart || []);
+        toast(r.error_code === "payment_canceled" ? "Square payment cancelled. The order is still here." : "Square didn't finish (" + (r.error_code || "unknown") + "). The order is still here.");
+      }
+    })();
+  }, []);
+
+  function complete({ method, who, totals, fee, squareTxId }) {
     const now = new Date();
     const hhEv = (catalog.hhEvents || []).find(e => e.id === settings.hhEventId);
     const sale = {
@@ -803,6 +862,7 @@ function Register({ catalog, settings, toast, reload }) {
       booth: settings.booth, location: settings.location, paymentMethod: method, collectedBy: who,
       customerTotal: totals.customerTotal,
       fee: fee || null,
+      squareTxId: squareTxId || null,
       hh: totals.hh && { ...totals.hh, eventId: hhEv ? hhEv.id : null, eventName: hhEv ? hhEv.name : null, eventLocation: hhEv ? hhEv.location || null : null },
       tt: totals.tt && { ...totals.tt, eventId: settings.ttEventId, creatorId: settings.ttCreatorId },
       hhSynced: false, ttSynced: false, steps: {},
@@ -857,7 +917,8 @@ function Register({ catalog, settings, toast, reload }) {
         </div>
       </div>
 
-      {checkout && <CheckoutModal cart={cart} settings={settings} payTypes={payTypes} onClose={() => setCheckout(false)} onComplete={complete} />}
+      {checkout && <CheckoutModal cart={cart} settings={settings} payTypes={payTypes} onClose={() => setCheckout(false)} onComplete={complete}
+        squareAppId={catalog.squareAppId} onSquare={p => launchSquare(catalog.squareAppId, p.totals.customerTotal, { cart, ...p, payType: undefined })} />}
       {custom && <CustomItemModal onClose={() => setCustom(false)} onAdd={add} />}
     </div>
   );
@@ -1012,6 +1073,15 @@ function SetupTab({ catalog, settings, setSettings, reload }) {
             {(catalog.ttCreators || [{ id: "creator-alison", name: "Alison" }]).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
+      </div>
+      <div className="panel stack">
+        <h2>Venmo</h2>
+        <div className="row">
+          {[s.hhOwner, s.ttOwner].map(n => (
+            <div key={n}><label>{n}'s Venmo username</label>
+              <input value={(s.venmo || {})[n] || ""} placeholder="e.g. HenHouseCo (no @)" onChange={e => set("venmo", { ...(s.venmo || {}), [n]: e.target.value.replace(/^@/, "").trim() })} /></div>))}
+        </div>
+        <div className="muted">At checkout, Venmo shows a QR code for whoever is collecting. The customer scans it and Venmo opens with the amount filled in.</div>
       </div>
       <div className="panel stack">
         <h2>Card fees</h2>
