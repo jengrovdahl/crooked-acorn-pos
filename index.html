@@ -314,7 +314,7 @@ function ledgerUpdate(id, patch) {
   ledgerSave(l);
   return l.find(s => s.id === id);
 }
-const getSettings = () => { const v = LS.get("settings", {}); return { ...DEFAULT_SETTINGS, ...v, fees: { ...DEFAULT_SETTINGS.fees, ...(v.fees || {}) }, venmo: { ...DEFAULT_SETTINGS.venmo, ...(v.venmo || {}) } }; };
+const getSettings = () => { const v = LS.get("settings", {}); return { ...DEFAULT_SETTINGS, ...v, fees: { ...DEFAULT_SETTINGS.fees, ...(v.fees || {}) }, venmo: Object.fromEntries(Object.entries({ ...DEFAULT_SETTINGS.venmo, ...(v.venmo || {}) }).map(([k, x]) => [k, x || DEFAULT_SETTINGS.venmo[k] || ""])) }; };
 
 function hhRecord(sale) {
   const h = sale.hh;
@@ -434,7 +434,7 @@ const DEFAULT_SETTINGS = {
   ledgerApi: DEFAULT_LEDGER_API,
   // Processing fee per payment type: percent of the charge + fixed cents. Square in person = 2.6% + 15¢.
   // Venmo usernames by owner name (shown as a QR code at checkout). Leave out the @.
-  venmo: { Jen: "", Alison: "" },
+  venmo: { Jen: "henhouseandco", Alison: "" },
   // Venmo business profile = 1.9% + 10¢ per payment.
   fees: { card: { pct: 2.6, fixed: 0.15 }, venmo: { pct: 1.9, fixed: 0.10 } },
 };
